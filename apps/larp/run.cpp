@@ -63,6 +63,7 @@
 #include "larp/hle/registry.h"
 #include "larp/hle/resolver.h"
 #include "larp/hle/runtime.h"
+#include "larp/hle/screenfx.h"
 #include "larp/hle/settings.h"
 #include "larp/loader/crash.h"
 #include "larp/loader/hooks.h"
@@ -546,6 +547,10 @@ int run(const RunArgs& args, const nvprofile::StartHeap& heap) {
     // After the mips' hooks.
     if (const auto e = title_hooks::copyback::install(hash, base)) return failed(*e);
     title_hooks::video_planes(hash, base);
+    // The vignette left out, if LARP_VIGNETTE says so (screenfx.h).
+    if (const char* const vignette = std::getenv("LARP_VIGNETTE");
+        vignette != nullptr && hle::screenfx::vignette_off(vignette))
+      hle::screenfx::install(hash, base);
     // Last (heap_events.h).
     heap_events::heap_events(hash, base);
   }
