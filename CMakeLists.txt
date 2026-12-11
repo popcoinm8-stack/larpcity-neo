@@ -532,6 +532,7 @@ larp_library(larp_hle
   $<$<PLATFORM_ID:Windows>:src/hle/mapmouse_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/hle/mousehook_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/hle/vehicle_win.cpp>
+  $<$<PLATFORM_ID:Windows>:src/hle/screenfx_win.cpp>
   src/hle/inputnames.cpp
   $<$<PLATFORM_ID:Windows>:src/hle/modules/media_win.cpp>
   src/hle/rainrange.cpp
@@ -891,6 +892,8 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/hle/files_paths_test.cpp)
   # The `exposure` option and the layer's part for it (larpcity-neo#8).
   target_sources(larp_unit PRIVATE tests/unit/hle/settings_exposure_test.cpp)
+  # The vignette left out (LARP_VIGNETTE).
+  target_sources(larp_unit PRIVATE tests/unit/hle/screenfx_test.cpp)
   # `larp zip-logs` on made folders.
   target_sources(larp_unit PRIVATE tests/unit/apps/ziplogs_test.cpp apps/larp/ziplogs.cpp)
   # `larp nv-profile` on a driver of the test's own: none reaches nvapi64.dll.
