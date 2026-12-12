@@ -390,8 +390,10 @@ V Lower::f16_bits_rne(V f) {
 
 V Lower::f16_bits(V f, bool rtz) {
   // Ours (larp #3825): to nearest even, the conversion-free form; the branches below stay for toward zero (and as the
-  // reference f16_bits_rne matches).
-  if (!rtz) return f16_bits_rne(f);
+  // reference f16_bits_rne matches). t8's opt-in forms below (LARP_NATIVE_F16=convert on NVIDIA, LARP_COMPACT_HALF)
+  // keep their own path when asked for.
+  const bool convert = x_.options.convert_half && x_.options.supports_f16 && host_nvidia();
+  if (!rtz && !convert && !x_.options.compact_half) return f16_bits_rne(f);
   const usize c = cur_;
   const V x = as_int(f);
   const auto k = [&](u32 v) { return s_.m.i32_const(v); };
