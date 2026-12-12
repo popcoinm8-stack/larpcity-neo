@@ -283,6 +283,26 @@ V Lower::integer(const ir::Inst& inst, std::string_view name) {
     // with an all-ones mask, the lane index.
     const V a = s(0);
     const V b = s(1);
+    // Ours (larp #5449, 9f6b4ca0): a literal all-ones mask (-1, Const 193) in a mesh shader is the console lane
+    // itself: no countbits and shift/mask chains at the mesh shader's entry, the console's numbering (0..63) kept.
+    if (s_.mesh.has_value()) {
+      const gfx10::Valu& fv = valu_fields(inst);
+      if (!fv.src.empty() && fv.src[0].kind == Operand::Const && fv.src[0].code == 193) {
+        const V lane = console_lane();
+        if (!x_.native.wave64) return name == "v_mbcnt_lo_u32_b32" ? s_.m.bin(c, Bin::Add, lane, b) : b;
+        const V k32 = s_.m.i32_const(32);
+        const V low = s_.m.cmp(c, pred::kIult, lane, k32);
+        V count{};
+        if (name == "v_mbcnt_lo_u32_b32") {
+          count = s_.m.select(c, low, lane, k32);
+        } else {
+          const V zero = s_.m.i32_const(0);
+          const V high = s_.m.bin(c, Bin::Sub, lane, k32);
+          count = s_.m.select(c, low, zero, high);
+        }
+        return s_.m.bin(c, Bin::Add, count, b);
+      }
+    }
     // Mesh lanes are the console's by construction; pixel and
     // vertex lanes are the host's, as their masks are.
     bool every_lane = false;

@@ -319,6 +319,11 @@ class Shader {
   // Root UAVs (raw buffers) read or written, likewise.
   std::vector<std::pair<u8, V>> root_uavs;
   u64 flags = 0;
+  // Ours (larp #5449): on waves of 32 (NVIDIA, Intel), a mesh shader of 64, 96 or 128 lanes whose lanes never meet
+  // (no LDS, barriers, quad or wave exchanges but waveReadLaneFirst, no memory writes) runs as one wave of 32 that
+  // takes the lanes 32 at a time (Module::fold_mesh_wave32): a group then holds one wave, not four (an RTX 4080 at
+  // the marina: -0.8 ms a frame). True iff it folded.
+  bool try_fold_mesh_wave32();
   // Every UAV heap handle is rasterizer ordered (`by_hash` ordered views).
   bool ordered_views = false;
   bool heap_first_lane = false;

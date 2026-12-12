@@ -496,6 +496,18 @@ void Shader::report_loop(usize block, u64 hash, u32 offset) {
   op(block, "rawBufferStore.i32", Attr::NoUnwind, void_, 140, {h, at, undef, d0, d1, d2, d3, all, align});
 }
 
+bool Shader::try_fold_mesh_wave32() {
+  if (!host_uses_wave32()) return false;
+  if (!mesh || mesh->topology != 2 || lds_dwords != 0 || lds_.has_value()) return false;
+  if (wave_size && *wave_size != 32) return false;
+  if (!threads || (*threads)[1] != 1 || (*threads)[2] != 1) return false;
+  const u32 n = (*threads)[0];
+  if (n <= 32 || n % 32 != 0 || n > 128) return false;
+  if (!m.fold_mesh_wave32(n / 32, t.i32)) return false;
+  threads = std::array<u32, 3>{32, 1, 1};
+  return true;
+}
+
 void Shader::kill_by_quad_mask(usize block, usize position, V mask) {
   inputs[position].usage |= 0b11;
   const V one = m.i32_const(1);
@@ -573,6 +585,9 @@ std::vector<u8> Shader::finish() {
       if (!is_used) flags &= ~flag;
     }
   }
+  // Ours (larp #5449): after the clean-up passes and before the metadata and PSV0, which name the group size the
+  // fold may change.
+  try_fold_mesh_wave32();
   std::optional<Md> resources;
   std::vector<Binding> bindings;
   const auto i32c = [&](u32 v) {
