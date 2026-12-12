@@ -421,6 +421,10 @@ class Module {
   Ty void_ty();
   Ty int_ty(u32 bits);
   Ty float_ty();
+  // Ours (larp #5449): waves of 32 (Shader::try_fold_mesh_wave32): a `32 * passes`-thread mesh shader (passes in
+  // 2..=4) folded into one 32-lane wave that runs `passes` iterations (flat = lane + iter * 32); setMeshOutputCounts,
+  // the lane and loop-invariant pure setup hoisted into block 0. True iff it was changed (opt.cpp).
+  bool fold_mesh_wave32(u32 passes, Ty i32t);
   Ty half_ty();
   Ty double_ty();
   Ty ptr(Ty to);

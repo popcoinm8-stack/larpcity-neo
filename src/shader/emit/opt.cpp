@@ -2693,6 +2693,165 @@ struct Optimiser {
     return any_changed;
   }
 
+  // Ours (larp #5449, LarpNeo-Fast2's 9f6b4ca0): Module::fold_mesh_wave32. Preconditions checked strictly before
+  // anything is changed: no uninitialized globals (LDS), block 0 with no phis and no predecessors; reached blocks with
+  // no stores, atomics, barriers, UAV stores, discard, quad ops, wave ops but waveReadLaneFirst (118), no threadId (93)
+  // or non-x threadIdInGroup (95), no Writes but the mesh outputs (168, 169, storeVertexOutput*,
+  // storePrimitiveOutput*); exactly one setMeshOutputCounts (168), in block 0, with constant counts; at least one
+  // return, and only one if waveReadLaneFirst is read (an early return could start a lane's next pass before the
+  // others leave this one).
+  bool fold_mesh_wave32(u32 passes, Ty i32t) {
+    if (passes < 2 || passes > 4 || m.blocks_.empty()) return false;
+    for (const Global& g : m.globals_)
+      if (!g.init.has_value()) return false;
+    if (!m.blocks_[0].phis.empty()) return false;
+    const usize old_n = m.blocks_.size();
+    const std::vector<bool> seen = reached();
+    for (usize b = 0; b < old_n; ++b) {
+      if (!seen[b]) continue;
+      for (const usize s : successors(m.blocks_[b].term))
+        if (s == 0) return false;
+    }
+    const std::vector<Effect> fx = effects();
+    std::optional<u32> counts_inst;
+    std::set<u32> tid_insts;
+    usize ret_count = 0;
+    bool reads_first_lane = false;
+    for (usize b = 0; b < old_n; ++b) {
+      if (!seen[b]) continue;
+      if (m.blocks_[b].term && m.blocks_[b].term->kind == Term::Ret) ++ret_count;
+      std::vector<u32> ids = m.blocks_[b].phis;
+      ids.insert(ids.end(), m.blocks_[b].body.begin(), m.blocks_[b].body.end());
+      for (const u32 i : ids) {
+        const Op& op = at(m.insts_, i).op;
+        if (op.kind == Op::Store || op.kind == Op::AtomicRmw || op.kind == Op::CmpXchg) return false;
+        if (op.kind != Op::Call) continue;
+        const std::string_view name = at(m.funcs_, op.code).name;
+        const std::string_view sh = name.starts_with("dx.op.") ? name.substr(6) : name;
+        const std::optional<i64> code = op.args.empty() ? std::nullopt : m.int_value(op.args[0]);
+        if (code == std::optional<i64>(80) || sh == "barrier" || sh == "discard" || sh.starts_with("bufferStore") ||
+            sh.starts_with("rawBufferStore") || sh.starts_with("textureStore") || sh.starts_with("atomic"))
+          return false;
+        if (sh.starts_with("quad") || (sh.starts_with("wave") && code != std::optional<i64>(118))) return false;
+        reads_first_lane = reads_first_lane || code == std::optional<i64>(118);
+        if (class_of(fx, i) == Effect::Writes) {
+          const bool allowed = code == std::optional<i64>(168) || code == std::optional<i64>(169) ||
+                               sh.starts_with("storeVertexOutput") || sh.starts_with("storePrimitiveOutput");
+          if (!allowed) return false;
+        }
+        if (code == std::optional<i64>(93)) return false;
+        if (code == std::optional<i64>(95)) {
+          const std::optional<i64> comp = op.args.size() > 1 ? m.int_value(op.args[1]) : std::nullopt;
+          if (comp != std::optional<i64>(0)) return false;
+          tid_insts.insert(i);
+        } else if (code == std::optional<i64>(96)) {
+          tid_insts.insert(i);
+        } else if (code == std::optional<i64>(168)) {
+          if (b != 0 || counts_inst) return false;
+          const bool v_const = op.args.size() > 1 && op.args[1].kind == V::Const;
+          const bool p_const = op.args.size() > 2 && op.args[2].kind == V::Const;
+          if (!v_const || !p_const) return false;
+          counts_inst = i;
+        }
+      }
+    }
+    if (!counts_inst) return false;
+    if (ret_count == 0 || tid_insts.empty()) return false;
+    if (reads_first_lane && ret_count > 1) return false;
+
+    // --- All preconditions verified: the exact SSA/CFG transform. ---
+    // 1. Block 0's body and end moved out to `old_entry`.
+    std::vector<u32> old_body = std::move(m.blocks_[0].body);
+    m.blocks_[0].body.clear();
+    const std::optional<Term> old_term = m.blocks_[0].term;
+    m.blocks_[0].term.reset();
+    const usize old_entry = m.new_block();
+    // 2. Phis that name block 0 as a predecessor name `old_entry` (before the loop's `iter` phi names block 0).
+    for (usize b = 1; b < old_n; ++b) {
+      if (!seen[b]) continue;
+      for (const u32 pid : m.blocks_[b].phis) {
+        Op& op = m.insts_.at(pid).op;
+        if (op.kind != Op::Phi) continue;
+        for (auto& [v, from] : op.incoming)
+          if (from == 0) from = old_entry;
+      }
+    }
+    // 3. Block 0: setMeshOutputCounts, one lane read, and the loop-invariant pure instructions of the old block 0.
+    m.blocks_[0].body.push_back(*counts_inst);
+    const Ty fty = m.func_ty(i32t, {i32t});
+    (void)m.ptr(fty);
+    const V flat_fn = m.function("dx.op.flattenedThreadIdInGroup.i32", fty, Attr::ReadNone, false);
+    const V op96 = m.i32_const(96);
+    const V lane = m.call(0, flat_fn, {op96});
+    std::set<u32> hoisted;
+    std::vector<u32> old_entry_body;
+    old_entry_body.reserve(old_body.size());
+    for (const u32 inst_id : old_body) {
+      if (inst_id == *counts_inst || tid_insts.contains(inst_id)) continue;
+      bool deps_ok = class_of(fx, inst_id) == Effect::Pure;
+      if (deps_ok) {
+        for_each_operand(at(m.insts_, inst_id).op, [&](V v) {
+          if (v.kind == V::Inst && (tid_insts.contains(v.index) || !hoisted.contains(v.index))) deps_ok = false;
+        });
+      }
+      if (deps_ok) {
+        m.blocks_[0].body.push_back(inst_id);
+        hoisted.insert(inst_id);
+      } else {
+        old_entry_body.push_back(inst_id);
+      }
+    }
+    m.blocks_[old_entry].body = std::move(old_entry_body);
+    m.blocks_[old_entry].term = old_term;
+    // 4. The one-wave loop: block 0 -> loop_header -> old_entry -> ... -> loop_latch -> exit_block.
+    const usize loop_header = m.new_block();
+    const usize loop_latch = m.new_block();
+    const usize exit_block = m.new_block();
+    m.terminate(0, Term::br(loop_header));
+    const V iter = m.phi(loop_header, i32t);
+    const V five = m.i32_const(5);
+    const V base = m.bin(loop_header, Bin::Shl, iter, five);
+    const V flat = m.bin(loop_header, Bin::Add, lane, base);
+    m.terminate(loop_header, Term::br(old_entry));
+    const V one = m.i32_const(1);
+    const V next_iter = m.bin(loop_latch, Bin::Add, iter, one);
+    const V limit = m.i32_const(passes);
+    const V cont = m.cmp(loop_latch, pred::kIult, next_iter, limit);
+    m.terminate(loop_latch, Term::cond_br(cont, loop_header, exit_block));
+    m.terminate(exit_block, Term::ret());
+    const V zero = m.i32_const(0);
+    m.set_phi(iter, {{zero, 0}, {next_iter, loop_latch}});
+    // 5. The thread-id calls dropped and their uses made `flat`; every return goes to the latch; blocks never
+    // reached emptied.
+    for (usize b = 1; b < old_n; ++b) {
+      if (!seen[b]) {
+        m.blocks_[b].phis.clear();
+        m.blocks_[b].body.clear();
+        m.blocks_[b].term = Term::ret();
+        continue;
+      }
+      std::erase_if(m.blocks_[b].body, [&](u32 id) { return tid_insts.contains(id); });
+    }
+    std::vector<usize> rewrite;
+    for (usize b = 1; b < old_n; ++b)
+      if (seen[b]) rewrite.push_back(b);
+    rewrite.push_back(old_entry);
+    for (const usize b : rewrite) {
+      std::optional<Term>& term = m.blocks_[b].term;
+      if (term && term->kind == Term::Ret) term = Term::br(loop_latch);
+      if (term && term->kind == Term::CondBr && term->cond.kind == V::Inst && tid_insts.contains(term->cond.index))
+        term->cond = flat;
+      std::vector<u32> ids = m.blocks_[b].phis;
+      ids.insert(ids.end(), m.blocks_[b].body.begin(), m.blocks_[b].body.end());
+      for (const u32 id : ids) {
+        map_operands(m.insts_.at(id).op, [&](V& v) {
+          if (v.kind == V::Inst && tid_insts.contains(v.index)) v = flat;
+        });
+      }
+    }
+    return true;
+  }
+
   // Runs the clean-up passes named in `passes`.
   // A mesh with a packed count and a contiguous prefix of emitting lanes
   // can omit both its degenerate tail and the initial zero-index writes.
@@ -2982,6 +3141,16 @@ void Module::optimise(u32 passes) {
     Optimiser{*this}.optimise(passes);
   } catch (const OptPanic&) {
     fail();
+  }
+}
+
+bool Module::fold_mesh_wave32(u32 passes, Ty i32t) {
+  if (failed_) return false;
+  try {
+    return Optimiser{*this}.fold_mesh_wave32(passes, i32t);
+  } catch (const OptPanic&) {
+    fail();
+    return false;
   }
 }
 
