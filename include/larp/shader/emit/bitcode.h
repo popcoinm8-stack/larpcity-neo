@@ -283,12 +283,15 @@ inline constexpr u32 kLoads = 16;
 // One read for one place of a buffer the program cannot change, over the
 // blocks above it.
 inline constexpr u32 kFixed = 64;
+// Ours (larp #1509): contiguous provably non-wrapping scalar rawBufferLoad.f32 calls merged into wide loads.
+// emit's kOptCoalesce, at bit 27: main's opt-in passes (emit.h, dense.h) hold bits 7 to 26 of the same mask.
+inline constexpr u32 kCoalesce = u32{1} << 27;
 // Not a pass over the module: the lowering of a first-lane read in a wave64
 // program run as two host waves skips the exchange that asks which half has
 // a lane where every lane is in EXEC (the lowering, `v_readfirstlane_b32`).
 inline constexpr u32 kFirst = 32;
 // The passes over the module.
-inline constexpr u32 kModule = kDead | kFold | kReuse | kFacts | kLoads | kFixed;
+inline constexpr u32 kModule = kDead | kFold | kReuse | kFacts | kLoads | kFixed | kCoalesce;
 // Every pass.
 inline constexpr u32 kAll = kModule | kFirst;
 
