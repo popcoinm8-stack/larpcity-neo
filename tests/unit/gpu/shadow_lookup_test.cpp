@@ -873,3 +873,25 @@ TEST(gpu_shadow_lookup_real_d3d12_deferred_gpu_completion_destroys_resource_plac
   queue->Release();
 }
 #endif
+// Ours (larp #5119): a placed copy with no first upload is never the answer, and the copy's buffer is placed unless
+// it must be zeroed or no piece is to be had.
+TEST(shadow_lookup_an_unfilled_placed_copy_is_never_stored) {
+  std::vector<int> let_go;
+  int stored = sh::detail::in_place_of_unfilled(1, [] { return 2; }, [&](int c) { let_go.push_back(c); });
+  CK(stored == 2 && let_go == std::vector<int>{1});
+  let_go.clear();
+  stored = sh::detail::in_place_of_unfilled(1, [] { return 0; }, [&](int c) { let_go.push_back(c); });
+  CK(stored == 0 && let_go == std::vector<int>{1});
+}
+
+TEST(shadow_lookup_an_uploaded_copy_is_placed_unless_zeroed_or_unplaceable) {
+  const sh::HostRef piece = std::make_shared<int>(7), committed = std::make_shared<int>(8);
+  int commits = 0;
+  auto commit = [&] {
+    ++commits;
+    return committed;
+  };
+  CK(sh::detail::uploaded_buffer(false, [&] { return piece; }, commit) == piece && commits == 0);
+  CK(sh::detail::uploaded_buffer(true, [&] { return piece; }, commit) == committed && commits == 1);
+  CK(sh::detail::uploaded_buffer(false, [] { return sh::HostRef(); }, commit) == committed && commits == 2);
+}

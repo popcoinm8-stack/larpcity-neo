@@ -12,6 +12,7 @@
 #include <string>
 #include <utility>
 
+#include "larp/gpu/heaps.h"
 #include "larp/gpu/host.h"
 #include "larp/gpu/host_buffers.h"
 #include "larp/gpu/host_device.h"
@@ -56,6 +57,15 @@ void fill_buffer_hooks() {
     Host* h = host();
     if (h == nullptr) return nullptr;
     return held(h->uav_buffer(hostmem::Pool::Copies, size));
+  };
+  // Ours (larp #5119): buffer objects' uploaded copies placed in the card heaps.
+  lookup.card_heap_buffer = [](u64 size) -> HostRef {
+    Host* h = host();
+    if (h == nullptr) return nullptr;
+    constexpr u32 kCommon = 0;
+    constexpr u32 kAllowUnorderedAccess = 0x4;
+    constexpr auto kCopies = static_cast<heaps::Pool>(hostmem::Pool::Copies);
+    return held(heaps::buffer(h->device, heaps::Kind::Card, kCopies, size, kCommon, kAllowUnorderedAccess));
   };
   lookup.uav_buffer_in_heap = [](u64 size, u64 lead, HostRef* heap) -> HostRef {
     Host* h = host();

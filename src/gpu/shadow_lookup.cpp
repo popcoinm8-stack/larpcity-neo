@@ -213,12 +213,19 @@ ShadowRef fed_copy(u64 start, u64 len) {
   return s;
 }
 
-// The copy of a buffer object in its class.
-ShadowRef uploaded_copy(const bufobj::ObjectRef& object) {
+// The copy of a buffer object in its class. Ours (larp #5119): a piece of one of the layer's card heaps, not a
+// committed buffer of its own (a kernel allocation: at a world's first frame the recording threads make thousands of
+// these, about 1.1 s of their time in one measured run). A piece is not zeroed, which this copy does not need: every
+// byte of the object goes up to it ahead of the submission that first uses it. A copy too large for a piece, or one
+// the device refuses to place, is committed and zeroed as before, and so is one asked for `zeroed`: the copy whose
+// first upload cannot be made, which nothing else would fill.
+ShadowRef uploaded_copy(const bufobj::ObjectRef& object, bool zeroed) {
   const u64 start = object->start, len = object->len;
   const u64 size = lines64(len);
   if (!g_hooks.uav_buffer) return nullptr;
-  HostRef buffer = g_hooks.uav_buffer(size);
+  HostRef buffer = detail::uploaded_buffer(
+      zeroed, [&] { return g_hooks.card_heap_buffer ? g_hooks.card_heap_buffer(size) : HostRef(); },
+      [&] { return g_hooks.uav_buffer(size); });
   if (!buffer) return nullptr;
   name(buffer, std::format("buffer object {}+{}, uploaded", hex(start), hex(len)));
   const u64 gpu = gpu_of(buffer);
@@ -439,7 +446,7 @@ ShadowRef lookup(u64 address, u64 len, u64 end) {
     ShadowRef copy;
     switch (plan) {
       case Plan::Uploaded:
-        copy = uploaded_copy(seen.object);
+        copy = uploaded_copy(seen.object, false);
         break;
       case Plan::Owned:
         copy = owned_copy(key.first, bytes, false);
@@ -489,7 +496,18 @@ ShadowRef lookup(u64 address, u64 len, u64 end) {
           table.guard.unlock();
           upload.reset();
           upload = want.make();
-          if (!upload) no_memory = true;
+          if (!upload) {
+            no_memory = true;
+            // Ours (larp #5119): nothing will fill a buffer object's copy: a committed one, zeroed by the system as
+            // it always was, takes the placed one's place (not stored yet: no list has it). Without that one there
+            // is no copy: a placed copy is never stored unfilled.
+            if (copy->uploaded) {
+              const bufobj::ObjectRef object = copy->uploaded;
+              copy = detail::in_place_of_unfilled(
+                  std::move(copy), [&] { return uploaded_copy(object, true); }, [](ShadowRef placed) { placed.reset(); });
+              if (!copy) return nullptr;
+            }
+          }
           continue;
         }
         g_owned_waiting.store(true, std::memory_order_release);

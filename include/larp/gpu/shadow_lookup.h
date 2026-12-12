@@ -49,6 +49,10 @@ struct LookupHooks {
   Made (*shared_buffer)(u64 size) = nullptr;
   // host: an unordered-access buffer in the card's memory (Host::uav_buffer).
   HostRef (*uav_buffer)(u64 size) = nullptr;
+  // Ours (larp #5119, 0198911): an unordered-access buffer of the copies' pool placed in one of the layer's card
+  // heaps (heaps::buffer, Kind::Card), not zeroed; null where it is past the largest piece or cannot be placed.
+  // Unset: none (the committed uav_buffer is taken).
+  HostRef (*card_heap_buffer)(u64 size) = nullptr;
   // host: one placed `lead` bytes up a heap of its own in the fed heap's pool; the heap into `heap`.
   HostRef (*uav_buffer_in_heap)(u64 size, u64 lead, HostRef* heap) = nullptr;
   // host: a buffer of memory the GPU owns, placed at `offset` of `heap` (null: committed).
@@ -194,6 +198,23 @@ namespace detail {
 void memory_line_now();
 // Tests: windows, uploads waiting, counts and hooks gone (not the zeros buffer).
 void lookup_reset();
+
+// Ours (larp #5119): the buffer of a buffer object's uploaded copy: placed in a card heap, and the committed (zeroed)
+// one where it has to be `zeroed` or no piece is to be had.
+template <class Placed, class Committed>
+[[nodiscard]] HostRef uploaded_buffer(bool zeroed, Placed placed, Committed committed) {
+  if (zeroed) return committed();
+  if (HostRef buffer = placed()) return buffer;
+  return committed();
+}
+// Ours (larp #5119): what stands for a placed copy whose first upload cannot be made: the copy `zeroed` makes, or
+// none. The placed one is let go either way and is never the answer (its piece holds a former buffer's bytes).
+template <class T, class Zeroed, class LetGo>
+[[nodiscard]] T in_place_of_unfilled(T placed, Zeroed zeroed, LetGo let_go) {
+  T stands = zeroed();
+  let_go(std::move(placed));
+  return stands;
+}
 }  // namespace detail
 
 }  // namespace larp::gpu::shadow
