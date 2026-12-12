@@ -73,17 +73,20 @@ std::pair<V, V> Lower::memory(V lo, V hi, std::optional<V> guard) {
   if (guard) {
     missing = s_.m.bin(c, Bin::And, missing, *guard);
   }
-  const V places = k(shader::kMemoryFaults - 1);
-  V place = s_.m.bin(c, Bin::URem, page, places);
-  const V one = k(1);
-  place = s_.m.bin(c, Bin::Add, place, one);
-  const V k2 = k(2);
-  place = s_.m.bin(c, Bin::Shl, place, k2);
   const V faults = s_.root_uav_handle(shader::kSlotFaults);
   const bitcode::Ty void_ = s_.t.void_;
   const V mask = s_.m.i8_const(1);
   const std::optional<std::pair<usize, usize>> guarded = begin_guarded(missing);
-  s_.op(cur_, "rawBufferStore.i32", Attr::NoUnwind, void_, 140, {faults, place, iu, page, iu, iu, iu, mask, align});
+  // Ours (LarpNeo-Fast2's 9c410e43): the fault ring's place (a URem) worked out in the cold missing-page block, not
+  // on the path every access takes.
+  const usize fc = cur_;
+  const V places = k(shader::kMemoryFaults - 1);
+  V place = s_.m.bin(fc, Bin::URem, page, places);
+  const V one = k(1);
+  place = s_.m.bin(fc, Bin::Add, place, one);
+  const V k2 = k(2);
+  place = s_.m.bin(fc, Bin::Shl, place, k2);
+  s_.op(fc, "rawBufferStore.i32", Attr::NoUnwind, void_, 140, {faults, place, iu, page, iu, iu, iu, mask, align});
   end_guarded(guarded, {});
   // Callers go on in the block after the store (`cur_`).
   c = cur_;

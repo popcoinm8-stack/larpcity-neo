@@ -33,6 +33,9 @@ void adapter_found(void* adapter) {
   DXGI_ADAPTER_DESC1 desc{};
   const bool known = adapter != nullptr && SUCCEEDED(static_cast<IDXGIAdapter3*>(adapter)->GetDesc1(&desc));
   shader::emit::set_host_vendor(shader::emit::vendor_for_pci(known ? desc.VendorId : 0));
+  // Ours (larp #5136).
+  if (shader::emit::ieee_mul())
+    LARP_LOG(Info, "gpu", "LARP_IEEE_MUL: legacy multiplies run as plain IEEE products (no zero guard)");
 }
 
 // host.rs windows_pipeline_identity: native driver blob compatibility for the adapter the device was made on.

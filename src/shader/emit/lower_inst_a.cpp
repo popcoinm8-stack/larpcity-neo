@@ -744,14 +744,36 @@ void Lower::sop(const ir::Inst& inst) {
     const u32 op = name == "s_ff1_i32_b32" ? 32 : 31;
     r = s_.op(c, "unaryBits.i32", Attr::ReadNone, s_.t.i32, op, {a});
   } else if (name == "s_bfe_u32" || name == "s_bfe_i32") {
-    // src1: offset in bits 0-4, width in bits 16-22.
+    // src1: offset in bits 0-4, width in bits 16-22 (0..127; widths >= 32 take all remaining bits, so keep the
+    // `w >= 32` guard for `s_bfe`). Ours (00d144f1): the native Ubfe/Ibfe.
     const V a = src32(0);
     const V b = src32(1);
-    const V k16 = s_.m.i32_const(16);
-    const V k127 = s_.m.i32_const(0x7F);
-    V w = s_.m.bin(c, Bin::LShr, b, k16);
-    w = s_.m.bin(c, Bin::And, w, k127);
-    r = bfe(a, b, w, name == "s_bfe_i32");
+    const bool signed_ = name == "s_bfe_i32";
+    if (const std::optional<i64> known = s_.m.int_value(b)) {
+      const u32 bk = static_cast<u32>(*known);
+      const u32 off_k = bk & 31;
+      const u32 w_k = (bk >> 16) & 0x7F;
+      if (w_k >= 32) {
+        const V sh = s_.m.i32_const(off_k);
+        r = s_.m.bin(c, signed_ ? Bin::AShr : Bin::LShr, a, sh);
+      } else {
+        const V wk = s_.m.i32_const(w_k);
+        const V ok = s_.m.i32_const(off_k);
+        r = bfe_op(a, ok, wk, signed_);
+      }
+    } else {
+      const V k16 = s_.m.i32_const(16);
+      const V k127 = s_.m.i32_const(0x7F);
+      const V k31 = s_.m.i32_const(31);
+      const V k32 = s_.m.i32_const(32);
+      V w = s_.m.bin(c, Bin::LShr, b, k16);
+      w = s_.m.bin(c, Bin::And, w, k127);
+      const V full = s_.m.cmp(c, pred::kIuge, w, k32);
+      const V off = s_.m.bin(c, Bin::And, b, k31);
+      const V all = s_.m.bin(c, signed_ ? Bin::AShr : Bin::LShr, a, off);
+      const V part = bfe_op(a, b, w, signed_);
+      r = s_.m.select(c, full, all, part);
+    }
   } else if (one_of(name, {"s_and_b32", "s_or_b32", "s_xor_b32", "s_andn2_b32", "s_orn2_b32", "s_nand_b32",
                            "s_nor_b32", "s_xnor_b32"})) {
     const V a = src32(0);
