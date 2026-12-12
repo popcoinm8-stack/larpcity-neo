@@ -832,6 +832,7 @@ execute Q2 L21
 drained h13
 lease 22 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 7 h11 0
 linger 10 h10 0
@@ -1471,6 +1472,7 @@ drained h15
 lease 26 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 10 h12 6
 linger 15 h10 6
@@ -1622,6 +1624,7 @@ drained h12
 lease 23 closed
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 4 h14 1
 linger 4 h8 1
@@ -1966,6 +1969,7 @@ lease 30 closed
 Signal Q2 F8 4 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 5 h10 7
 linger 6 h12 7
@@ -2307,6 +2311,7 @@ drained h10
 lease 28 closed
 Signal Q2 F8 2 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 12 h13 3
 graphics_send 1 0
@@ -2531,6 +2536,7 @@ execute Q2 L23
 drained h13
 lease 25 closed
 Signal Q2 F8 2 -> ok
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 100
@@ -3908,6 +3914,7 @@ execute Q2 L26
 drained h13
 lease 22 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 22 back
@@ -4050,10 +4057,9 @@ handle_sent 9 h8
 mips::sent 9
 lease 20 closed
 slots_showing 4 1
+slots_showing 9 0
 mips::remade 1
 remake 40
-slots_showing 9 0
-mips::remade 0
 texevents::take 1
 linger 5 h10 0
 linger 4 h8 0
@@ -4604,6 +4610,7 @@ drained h10
 lease 29 closed
 Signal Q2 F8 2 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 14 h11 7
 linger 10 h12 7
@@ -5056,6 +5063,7 @@ castcl L19 -> ok
 execute Q2 L19
 lease 22 closed
 retire
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 106
@@ -5139,6 +5147,7 @@ drained h12
 lease 25 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 6 h14 2
 graphics_send 1 0
@@ -5860,6 +5869,7 @@ drained h11
 drained h13
 lease 28 closed
 Signal Q2 F8 3 -> ok
+mips::remade 0
 texevents::take 1
 linger 3 h11 4
 graphics_send 1 0
@@ -6022,6 +6032,7 @@ drained h14
 lease 29 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 10 h10 5
 graphics_send 1 0
@@ -6322,6 +6333,7 @@ execute Q2 L29
 drained h10
 lease 18 closed
 retire
+mips::remade 0
 texevents::take 1
 linger 15 h10 2
 linger 3 h8 2
@@ -7061,6 +7073,7 @@ drained h12
 lease 24 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
 retire
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 101
@@ -7473,6 +7486,7 @@ castcl L19 -> ok
 execute Q2 L19
 lease 20 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 0
 lingered 2 0
@@ -7742,6 +7756,7 @@ drained h11
 lease 21 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 15 h15 5
 mirror_now 7
@@ -8911,6 +8926,7 @@ execute Q2 L31
 drained h12
 lease 35 closed
 Signal Q2 F8 2 -> ok
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 made list 0
@@ -9110,6 +9126,7 @@ lease 21 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 mirror_now 14
 mirror_now 12
@@ -9137,6 +9154,7 @@ drained h10
 lease 26 closed
 Signal Q2 F8 2 -> ok
 retire
+mips::remade 0
 texevents::take 1
 mirror_now 11
 mirror_now 7
@@ -9511,6 +9529,7 @@ drained h14
 lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 8 h14 3
 graphics_send 1 0
@@ -9847,10 +9866,9 @@ lease 20 closed
 Signal Q2 F8 1 -> ok
 retire
 slots_showing 10 1
+slots_showing 9 0
 mips::remade 1
 remake 100
-slots_showing 9 0
-mips::remade 0
 texevents::take 0
 due 2
 mirror_now 109
@@ -10538,6 +10556,7 @@ castcl L21 -> ok
 execute Q2 L21
 lease 22 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 mirror_now 7
 due 0
@@ -10690,6 +10709,7 @@ drained h11
 drained h13
 lease 21 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 21 back
@@ -10753,7 +10773,6 @@ mips::sent 6
 lease 27 closed
 Signal Q2 F8 3 -> ok
 slots_showing 12 0
-mips::remade 0
 slots_showing 6 0
 mips::remade 0
 texevents::take 1
@@ -11551,10 +11570,9 @@ mips::sent 3
 lease 31 closed
 Signal Q2 F8 2 -> ok
 slots_showing 1 1
+slots_showing 3 0
 mips::remade 1
 remake 10
-slots_showing 3 0
-mips::remade 0
 texevents::take 1
 linger 0 h14 0
 due 0
@@ -11679,6 +11697,7 @@ drained h13
 lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 10 h13 2
 linger 12 h11 2
@@ -12091,6 +12110,7 @@ execute Q2 L19
 drained h14
 lease 20 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 mirror_now 8
 mirror_now 14
@@ -12272,6 +12292,7 @@ drained h11
 lease 21 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 6 h10 4
 mirror_now 11
@@ -12654,10 +12675,9 @@ mips::sent 4
 lease 20 closed
 retire
 slots_showing 7 1
-mips::remade 1
-remake 70
 slots_showing 4 1
-mips::remade 1
+mips::remade 2
+remake 70
 remake 40
 texevents::take 1
 linger 3 h11 7
@@ -12875,6 +12895,7 @@ execute Q2 L19
 drained h10
 lease 27 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
+mips::remade 0
 texevents::take 1
 linger 13 h10 5
 linger 6 h11 5
@@ -13710,6 +13731,7 @@ drained h12
 lease 27 closed
 Signal Q2 F8 2 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 11 h10 0
 graphics_send 1 0
@@ -14512,6 +14534,7 @@ lease 24 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 112
@@ -14645,6 +14668,7 @@ drained h8
 lease 23 closed
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 14 h12 4
 linger 13 h11 4
@@ -14958,6 +14982,7 @@ lease 24 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
 retire
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 made list 0
@@ -15424,6 +15449,7 @@ execute Q2 L22
 drained h10
 lease 19 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
+mips::remade 0
 texevents::take 1
 linger 12 h10 4
 due 2
@@ -16534,6 +16560,7 @@ drained h12
 drained h13
 lease 21 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 7 h14 0
 linger 14 h13 0
@@ -16628,6 +16655,7 @@ execute Q2 L21
 drained h10
 lease 22 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 7 h10 7
 linger 8 h10 7
@@ -16836,6 +16864,7 @@ drained h11
 drained h8
 lease 23 closed
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 made list 0
@@ -16876,6 +16905,7 @@ castcl L30 -> ok
 execute Q2 L30
 drained h11
 lease 31 closed
+mips::remade 0
 texevents::take 1
 linger 0 h10 2
 linger 3 h10 2
@@ -17195,6 +17225,7 @@ drained h12
 lease 19 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 0
 lingered 6 0
@@ -17404,11 +17435,10 @@ mips::sent 1
 lease 22 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
 slots_showing 2 2
-mips::remade 2
+slots_showing 1 1
+mips::remade 3
 remake 20
 remake 21
-slots_showing 1 1
-mips::remade 1
 remake 10
 texevents::take 0
 due 2
@@ -18932,6 +18962,7 @@ drained h13
 drained h10
 lease 18 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 mirror_now 7
 mirror_now 4
@@ -19203,6 +19234,7 @@ drained h11
 drained h9
 lease 24 closed
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 24 back
@@ -19409,6 +19441,7 @@ drained h10
 lease 25 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 10 h13 4
 linger 4 h14 4
@@ -19493,6 +19526,7 @@ drained h14
 drained h12
 lease 22 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 8 h12 4
 linger 12 h10 4
@@ -19716,6 +19750,7 @@ drained h10
 lease 22 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
 retire
+mips::remade 0
 texevents::take 1
 linger 15 h13 0
 graphics_send 1 0
@@ -19775,10 +19810,9 @@ lease 28 closed
 Signal Q2 F8 3 -> err 0x8ABC00B2
 retire
 slots_showing 7 1
+slots_showing 3 0
 mips::remade 1
 remake 70
-slots_showing 3 0
-mips::remade 0
 texevents::take 1
 linger 9 h13 5
 linger 5 h10 5
@@ -20144,6 +20178,7 @@ drained h12
 lease 23 closed
 Signal Q2 F8 2 -> ok
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 23 back
@@ -20417,10 +20452,9 @@ lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
 slots_showing 4 1
-mips::remade 1
-remake 40
 slots_showing 14 2
-mips::remade 2
+mips::remade 3
+remake 40
 remake 140
 remake 141
 texevents::take 1
@@ -20545,6 +20579,7 @@ drained h12
 lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 0
 lingered 6 0
@@ -20680,6 +20715,7 @@ execute Q2 L18
 drained h11
 drained h9
 lease 19 closed
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 112
@@ -20931,6 +20967,7 @@ drained h14
 lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 10 h12 0
 graphics_send 1 0
@@ -21318,11 +21355,10 @@ mips::sent 15
 lease 19 closed
 Signal Q2 F8 1 -> ok
 slots_showing 2 2
+slots_showing 15 0
 mips::remade 2
 remake 20
 remake 21
-slots_showing 15 0
-mips::remade 0
 texevents::take 1
 linger 13 h14 4
 linger 12 h14 4
@@ -21454,6 +21490,7 @@ drained h12
 lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 0
 lingered 2 0
@@ -21508,6 +21545,7 @@ drained h10
 lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 108
@@ -22894,6 +22932,7 @@ drained h14
 lease 21 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 mirror_now 10
 due 2
@@ -22998,7 +23037,6 @@ mips::sent 12
 lease 29 closed
 Signal Q2 F8 1 -> ok
 slots_showing 6 0
-mips::remade 0
 slots_showing 12 0
 mips::remade 0
 texevents::take 1
@@ -23071,6 +23109,7 @@ drained h14
 drained h13
 lease 21 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 4 h10 4
 mirror_now 7
@@ -23243,6 +23282,7 @@ drained h10
 lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 103
@@ -23444,6 +23484,7 @@ lease 24 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 0
 due 0
 lingered 1 0
@@ -23668,6 +23709,7 @@ drained h14
 lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 15 h14 2
 linger 10 h10 2
@@ -23799,6 +23841,7 @@ drained h15
 lease 24 closed
 Signal Q2 F8 2 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 101
@@ -23958,10 +24001,9 @@ mips::sent 3
 lease 21 closed
 Signal Q2 F8 1 -> ok
 slots_showing 13 1
+slots_showing 3 0
 mips::remade 1
 remake 130
-slots_showing 3 0
-mips::remade 0
 texevents::take 1
 linger 10 h13 6
 linger 14 h13 6
@@ -24175,6 +24217,7 @@ drained h12
 lease 19 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 114
@@ -24581,6 +24624,7 @@ lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 10 h13 4
 graphics_send 1 0
@@ -24833,6 +24877,7 @@ drained h13
 drained h11
 lease 21 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 0
 lingered 7 0
@@ -25550,6 +25595,7 @@ drained h12
 lease 29 closed
 Signal Q2 F8 3 -> ok
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 29 back
@@ -27481,6 +27527,7 @@ drained h14
 lease 29 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 29 back
@@ -27896,6 +27943,7 @@ drained h12
 lease 32 closed
 Signal Q2 F8 3 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 11 h12 0
 graphics_send 1 0
@@ -28403,6 +28451,7 @@ drained h13
 lease 23 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
 retire
+mips::remade 0
 texevents::take 1
 linger 6 h11 7
 graphics_send 1 0
@@ -28450,6 +28499,7 @@ lease 29 closed
 Signal Q2 F8 2 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 112
@@ -28597,11 +28647,10 @@ handle_sent 15 h8
 mips::sent 15
 lease 24 closed
 slots_showing 5 2
+slots_showing 15 0
 mips::remade 2
 remake 50
 remake 51
-slots_showing 15 0
-mips::remade 0
 texevents::take 1
 linger 15 h8 0
 linger 3 h8 0
@@ -29084,6 +29133,7 @@ drained h10
 lease 21 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 0
 lingered 7 0
@@ -29519,6 +29569,7 @@ drained h10
 lease 21 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 103
@@ -29557,10 +29608,9 @@ lease 25 closed
 Signal Q2 F8 2 -> ok
 retire
 slots_showing 10 1
-mips::remade 1
-remake 100
 slots_showing 11 2
-mips::remade 2
+mips::remade 3
+remake 100
 remake 110
 remake 111
 texevents::take 0
@@ -29626,6 +29676,7 @@ castcl L24 -> ok
 execute Q2 L24
 lease 19 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 due 0
 lingered 0 0
@@ -29924,11 +29975,10 @@ lease 20 closed
 Signal Q2 F8 1 -> ok
 retire
 slots_showing 14 2
+slots_showing 0 0
 mips::remade 2
 remake 140
 remake 141
-slots_showing 0 0
-mips::remade 0
 texevents::take 0
 due 0
 lingered 2 0
@@ -30541,6 +30591,7 @@ drained h15
 drained h14
 lease 25 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 25 back
@@ -31030,11 +31081,10 @@ mips::sent 15
 lease 24 closed
 Signal Q2 F8 1 -> ok
 slots_showing 8 2
+slots_showing 15 0
 mips::remade 2
 remake 80
 remake 81
-slots_showing 15 0
-mips::remade 0
 texevents::take 1
 linger 4 h12 3
 linger 1 h15 3
@@ -31261,6 +31311,7 @@ drained h12
 lease 21 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 101
@@ -31547,6 +31598,7 @@ lease 21 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 9 h14 3
 linger 12 h10 3
@@ -31702,7 +31754,6 @@ lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
 slots_showing 0 0
-mips::remade 0
 slots_showing 5 2
 mips::remade 2
 remake 50
@@ -32127,6 +32178,7 @@ drained h11
 lease 20 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 0
 lingered 2 0
@@ -32751,6 +32803,7 @@ drained h10
 lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 102
@@ -33809,11 +33862,10 @@ lease 23 closed
 Signal Q2 F8 2 -> ok
 retire
 slots_showing 5 2
+slots_showing 0 0
 mips::remade 2
 remake 50
 remake 51
-slots_showing 0 0
-mips::remade 0
 texevents::take 0
 due 0
 lingered 5 0
@@ -33946,6 +33998,7 @@ lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 15 h13 4
 linger 11 h14 4
@@ -34054,7 +34107,6 @@ mips::sent 15
 lease 21 closed
 retire
 slots_showing 9 0
-mips::remade 0
 slots_showing 15 0
 mips::remade 0
 texevents::take 1
@@ -34383,6 +34435,7 @@ drained h15
 lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 13 h10 4
 linger 0 h11 4
@@ -34663,11 +34716,10 @@ lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
 slots_showing 11 2
-mips::remade 2
+slots_showing 5 2
+mips::remade 4
 remake 110
 remake 111
-slots_showing 5 2
-mips::remade 2
 remake 50
 remake 51
 texevents::take 1
@@ -35172,6 +35224,7 @@ drained h13
 drained h10
 lease 19 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 103
@@ -35616,6 +35669,7 @@ drained h11
 drained h12
 lease 20 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 109
@@ -36278,6 +36332,7 @@ drained h10
 drained h14
 lease 22 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 104
@@ -36847,6 +36902,7 @@ drained h11
 lease 28 closed
 Signal Q2 F8 4 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 2 h13 2
 linger 10 h11 2
@@ -37406,6 +37462,7 @@ drained h12
 lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 13 h14 7
 linger 1 h14 7
@@ -38492,13 +38549,11 @@ mips::sent 13
 lease 18 closed
 Signal Q2 F8 1 -> ok
 slots_showing 5 2
-mips::remade 2
+slots_showing 12 0
+slots_showing 13 1
+mips::remade 3
 remake 50
 remake 51
-slots_showing 12 0
-mips::remade 0
-slots_showing 13 1
-mips::remade 1
 remake 130
 texevents::take 0
 due 2
@@ -38866,6 +38921,7 @@ execute Q2 L20
 drained h12
 lease 19 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 112
@@ -39283,6 +39339,7 @@ execute Q2 L24
 drained h11
 lease 25 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 108
@@ -39364,6 +39421,7 @@ lease 25 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 11 h14 6
 graphics_send 1 0
@@ -40762,6 +40820,7 @@ drained h12
 lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 13 h11 7
 graphics_send 1 0
@@ -41136,6 +41195,7 @@ drained h15
 lease 25 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 12 h12 7
 graphics_send 1 0
@@ -41180,6 +41240,7 @@ drained h15
 drained h10
 lease 31 closed
 Signal Q2 F8 3 -> ok
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 made list 0
@@ -41272,14 +41333,12 @@ mips::sent 8
 lease 22 closed
 Signal Q2 F8 1 -> ok
 slots_showing 14 2
-mips::remade 2
+slots_showing 7 1
+slots_showing 8 2
+mips::remade 5
 remake 140
 remake 141
-slots_showing 7 1
-mips::remade 1
 remake 70
-slots_showing 8 2
-mips::remade 2
 remake 80
 remake 81
 texevents::take 1
@@ -42182,10 +42241,6 @@ slots_showing 14 2
 mips::remade 2
 remake 140
 remake 141
-slots_showing 14 2
-mips::remade 2
-remake 140
-remake 141
 texevents::take 1
 linger 7 h12 1
 linger 3 h10 1
@@ -42286,7 +42341,6 @@ mips::sent 1
 lease 28 closed
 Signal Q2 F8 1 -> ok
 slots_showing 12 0
-mips::remade 0
 slots_showing 1 1
 mips::remade 1
 remake 10
@@ -42746,6 +42800,7 @@ drained h12
 lease 28 closed
 Signal Q2 F8 3 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 12 h10 1
 linger 4 h11 1
@@ -43220,6 +43275,7 @@ drained h10
 lease 21 closed
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 13 h13 4
 linger 9 h13 4
@@ -44382,6 +44438,7 @@ drained h11
 lease 21 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 0
 lingered 7 0
@@ -44655,6 +44712,7 @@ drained h11
 drained h14
 lease 21 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 9 h12 7
 linger 15 h10 7
@@ -44730,6 +44788,7 @@ drained h13
 lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 3 h10 4
 graphics_send 1 0
@@ -44832,6 +44891,7 @@ execute Q2 L21
 drained h12
 lease 22 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 107
@@ -45862,6 +45922,7 @@ Signal Q2 F8 1 -> err 0x8ABC00B0
 retire
 retire
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 27 back
@@ -46449,6 +46510,7 @@ lease 24 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 106
@@ -46978,6 +47040,7 @@ lease 24 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 made list 0
@@ -47393,6 +47456,7 @@ drained h11
 drained h13
 lease 21 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 14 h15 2
 graphics_send 1 0
@@ -47949,6 +48013,7 @@ drained h14
 drained h11
 lease 22 closed
 Signal Q2 F8 2 -> ok
+mips::remade 0
 texevents::take 1
 due 1
 mirror_now 103
@@ -48513,6 +48578,7 @@ drained h13
 lease 24 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 24 back
@@ -48862,6 +48928,7 @@ drained h10
 lease 21 closed
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 0 h10 5
 mirror_now 6
@@ -49390,6 +49457,7 @@ execute Q2 L20
 drained h13
 lease 21 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 made list 0
@@ -49502,6 +49570,7 @@ execute Q2 L23
 drained h14
 lease 24 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 10 h10 1
 graphics_send 1 0
@@ -50306,6 +50375,7 @@ drained h12
 drained h10
 lease 19 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 0
 lingered 4 0
@@ -50413,6 +50483,7 @@ drained h10
 drained h14
 lease 21 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
+mips::remade 0
 texevents::take 1
 linger 3 h10 6
 graphics_send 1 0
@@ -51287,7 +51358,6 @@ lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
 slots_showing 12 0
-mips::remade 0
 slots_showing 3 0
 mips::remade 0
 texevents::take 1
@@ -51456,10 +51526,9 @@ lease 21 closed
 Signal Q2 F8 1 -> ok
 retire
 slots_showing 7 1
-mips::remade 1
-remake 70
 slots_showing 10 1
-mips::remade 1
+mips::remade 2
+remake 70
 remake 100
 texevents::take 1
 linger 2 h10 1
@@ -51578,7 +51647,6 @@ lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
 slots_showing 0 0
-mips::remade 0
 slots_showing 4 1
 mips::remade 1
 remake 40
@@ -51690,10 +51758,9 @@ mips::sent 1
 lease 27 closed
 Signal Q2 F8 3 -> ok
 slots_showing 10 1
-mips::remade 1
-remake 100
 slots_showing 1 1
-mips::remade 1
+mips::remade 2
+remake 100
 remake 10
 texevents::take 0
 due 2
@@ -51831,6 +51898,7 @@ lease 21 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
 retire
 retire
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 109
@@ -52142,6 +52210,7 @@ drained h12
 lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 111
@@ -52256,6 +52325,7 @@ lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 9 h11 1
 graphics_send 1 0
@@ -52578,6 +52648,7 @@ drained h15
 lease 24 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 10 h10 0
 graphics_send 1 0
@@ -52662,10 +52733,9 @@ lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
 slots_showing 1 1
-mips::remade 1
-remake 10
 slots_showing 5 2
-mips::remade 2
+mips::remade 3
+remake 10
 remake 50
 remake 51
 texevents::take 1
@@ -52764,6 +52834,7 @@ drained h10
 drained h12
 lease 20 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 7 h10 1
 linger 4 h13 1
@@ -53084,11 +53155,10 @@ handle_sent 11 h10
 mips::sent 11
 lease 19 closed
 slots_showing 8 2
-mips::remade 2
+slots_showing 11 2
+mips::remade 4
 remake 80
 remake 81
-slots_showing 11 2
-mips::remade 2
 remake 110
 remake 111
 texevents::take 0
@@ -53318,6 +53388,7 @@ drained h15
 lease 24 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 3 h11 0
 graphics_send 1 0
@@ -53811,10 +53882,9 @@ mips::sent 9
 lease 28 closed
 Signal Q2 F8 4 -> ok
 slots_showing 4 1
+slots_showing 9 0
 mips::remade 1
 remake 40
-slots_showing 9 0
-mips::remade 0
 texevents::take 1
 linger 11 h10 4
 mirror_now 4
@@ -54117,11 +54187,10 @@ mips::sent 0
 lease 20 closed
 Signal Q2 F8 1 -> ok
 slots_showing 8 2
+slots_showing 0 0
 mips::remade 2
 remake 80
 remake 81
-slots_showing 0 0
-mips::remade 0
 texevents::take 1
 linger 11 h15 5
 linger 6 h11 5
@@ -54313,6 +54382,7 @@ execute Q2 L22
 drained h16
 lease 23 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 115
@@ -55080,6 +55150,7 @@ execute Q2 L21
 drained h12
 lease 20 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 20 back
@@ -55175,6 +55246,7 @@ drained h15
 drained h10
 lease 21 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 0
 lingered 1 0
@@ -55491,7 +55563,6 @@ lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
 slots_showing 9 0
-mips::remade 0
 slots_showing 5 2
 mips::remade 2
 remake 50
@@ -56159,6 +56230,7 @@ execute Q2 L26
 drained h14
 lease 20 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 109
@@ -56250,6 +56322,7 @@ lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 10 h13 5
 graphics_send 1 0
@@ -56443,6 +56516,7 @@ drained h11
 lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 10 h15 1
 linger 14 h13 1
@@ -57201,6 +57275,7 @@ execute Q2 L21
 drained h13
 lease 21 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 10 h13 3
 linger 1 h10 3
@@ -57508,6 +57583,7 @@ lease 26 closed
 Signal Q2 F8 2 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 0
 due 0
 lingered 1 0
@@ -57532,6 +57608,7 @@ drained h14
 drained h12
 lease 29 closed
 Signal Q2 F8 3 -> ok
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 101
@@ -58146,6 +58223,7 @@ drained h13
 lease 20 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
 retire
+mips::remade 0
 texevents::take 1
 linger 0 h12 1
 due 2
@@ -58209,6 +58287,7 @@ drained h14
 lease 21 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 2 h10 0
 graphics_send 1 0
@@ -59636,6 +59715,7 @@ lease 25 closed
 Signal Q2 F8 2 -> err 0x8ABC00B1
 retire
 retire
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 108
@@ -59754,11 +59834,10 @@ mips::sent 13
 lease 27 closed
 Signal Q2 F8 2 -> ok
 slots_showing 11 2
-mips::remade 2
+slots_showing 13 1
+mips::remade 3
 remake 110
 remake 111
-slots_showing 13 1
-mips::remade 1
 remake 130
 texevents::take 1
 linger 1 h14 6
@@ -60271,11 +60350,10 @@ mips::sent 10
 lease 21 closed
 retire
 slots_showing 2 2
-mips::remade 2
+slots_showing 10 1
+mips::remade 3
 remake 20
 remake 21
-slots_showing 10 1
-mips::remade 1
 remake 100
 texevents::take 1
 linger 1 h8 3
@@ -60515,6 +60593,7 @@ castcl L18 -> ok
 execute Q2 L18
 drained h11
 lease 18 closed
+mips::remade 0
 texevents::take 0
 due 0
 lingered 4 0
@@ -61520,6 +61599,7 @@ drained h10
 drained h13
 lease 19 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 107
@@ -61742,11 +61822,10 @@ mips::sent 5
 lease 22 closed
 Signal Q2 F8 1 -> ok
 slots_showing 2 2
-mips::remade 2
+slots_showing 5 2
+mips::remade 4
 remake 20
 remake 21
-slots_showing 5 2
-mips::remade 2
 remake 50
 remake 51
 texevents::take 1
@@ -61913,10 +61992,9 @@ mips::sent 14
 lease 18 closed
 Signal Q2 F8 1 -> ok
 slots_showing 1 1
-mips::remade 1
-remake 10
 slots_showing 14 2
-mips::remade 2
+mips::remade 3
+remake 10
 remake 140
 remake 141
 texevents::take 0
@@ -62107,6 +62185,7 @@ drained h15
 drained h13
 lease 22 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 7 h10 3
 graphics_send 1 0
@@ -62832,6 +62911,7 @@ lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 7 h12 7
 linger 11 h11 7
@@ -63045,7 +63125,6 @@ lease 32 closed
 Signal Q2 F8 3 -> ok
 retire
 slots_showing 0 0
-mips::remade 0
 slots_showing 14 2
 mips::remade 2
 remake 140
@@ -63183,6 +63262,7 @@ execute Q2 L20
 drained h13
 lease 21 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 6 h12 3
 graphics_send 1 0
@@ -63626,6 +63706,7 @@ drained h11
 lease 20 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
 retire
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 114
@@ -64379,6 +64460,7 @@ drained h13
 lease 24 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 3 h10 4
 graphics_send 1 0
@@ -64516,6 +64598,7 @@ drained h10
 drained h14
 lease 22 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 111
@@ -65109,6 +65192,7 @@ drained h13
 lease 21 closed
 Signal Q2 F8 2 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 9 h10 0
 linger 13 h12 0
@@ -65154,6 +65238,7 @@ drained h13
 drained h10
 lease 26 closed
 Signal Q2 F8 4 -> ok
+mips::remade 0
 texevents::take 1
 linger 12 h12 1
 graphics_send 1 0
@@ -65745,6 +65830,7 @@ castcl L25 -> ok
 execute Q2 L25
 lease 25 closed
 Signal Q2 F8 2 -> ok
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 25 back
@@ -66165,6 +66251,7 @@ drained h13
 drained h15
 lease 25 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 3 h10 7
 graphics_send 1 0
@@ -66334,6 +66421,7 @@ drained h11
 drained h9
 lease 25 closed
 retire
+mips::remade 0
 texevents::take 1
 linger 13 h11 1
 linger 2 h10 1
@@ -66477,6 +66565,7 @@ drained h9
 lease 22 closed
 retire
 retire
+mips::remade 0
 texevents::take 0
 due 0
 lingered 0 0
@@ -66664,6 +66753,7 @@ drained h10
 drained h13
 lease 30 closed
 Signal Q2 F8 4 -> ok
+mips::remade 0
 texevents::take 0
 due 0
 lingered 6 0
@@ -66786,7 +66876,6 @@ mips::sent 7
 lease 21 closed
 Signal Q2 F8 1 -> ok
 slots_showing 15 0
-mips::remade 0
 slots_showing 7 1
 mips::remade 1
 remake 70
@@ -67124,7 +67213,6 @@ lease 27 closed
 Signal Q2 F8 2 -> ok
 retire
 slots_showing 9 0
-mips::remade 0
 slots_showing 14 2
 mips::remade 2
 remake 140
@@ -68104,6 +68192,7 @@ drained h15
 drained h10
 lease 21 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 113
@@ -68843,6 +68932,7 @@ lease 26 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 0 h11 6
 graphics_send 1 0
@@ -69498,6 +69588,7 @@ drained h10
 lease 32 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
 retire
+mips::remade 0
 texevents::take 1
 linger 4 h13 5
 mirror_now 12
@@ -70837,6 +70928,7 @@ lease 26 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 26 back
@@ -71606,6 +71698,7 @@ drained h12
 drained h13
 lease 19 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 0 h13 4
 linger 8 h13 4
@@ -71699,6 +71792,7 @@ Signal Q2 F8 1 -> ok
 retire
 retire
 retire
+mips::remade 0
 texevents::take 0
 due 0
 lingered 2 0
@@ -72151,6 +72245,7 @@ execute Q2 L17
 drained h9
 lease 18 closed
 retire
+mips::remade 0
 texevents::take 1
 linger 11 h10 7
 linger 13 h8 7
@@ -72428,6 +72523,7 @@ drained h12
 drained h15
 lease 21 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 108
@@ -72502,7 +72598,6 @@ lease 21 closed
 Signal Q2 F8 1 -> ok
 retire
 slots_showing 15 0
-mips::remade 0
 slots_showing 6 0
 mips::remade 0
 texevents::take 1
@@ -72936,11 +73031,10 @@ mips::sent 15
 lease 21 closed
 retire
 slots_showing 5 2
+slots_showing 15 0
 mips::remade 2
 remake 50
 remake 51
-slots_showing 15 0
-mips::remade 0
 texevents::take 1
 linger 8 h10 3
 due 1
@@ -73191,7 +73285,6 @@ mips::sent 2
 lease 20 closed
 Signal Q2 F8 1 -> ok
 slots_showing 3 0
-mips::remade 0
 slots_showing 2 2
 mips::remade 2
 remake 20
@@ -73305,6 +73398,7 @@ drained h13
 lease 22 closed
 Signal Q2 F8 2 -> ok
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 22 back
@@ -73701,6 +73795,7 @@ drained h13
 lease 21 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 0 h12 5
 linger 1 h12 5
@@ -74017,6 +74112,7 @@ execute Q2 L21
 lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 22 back
@@ -74345,6 +74441,7 @@ drained h11
 lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 10 h11 4
 linger 12 h11 4
@@ -74436,7 +74533,6 @@ lease 21 closed
 Signal Q2 F8 1 -> ok
 retire
 slots_showing 15 0
-mips::remade 0
 slots_showing 9 0
 mips::remade 0
 texevents::take 1
@@ -74698,6 +74794,7 @@ castcl L18 -> ok
 execute Q2 L18
 drained h11
 lease 19 closed
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 109
@@ -74801,6 +74898,7 @@ drained h12
 lease 20 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 113
@@ -75029,6 +75127,7 @@ lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 mirror_now 8
 mirror_now 13
@@ -75263,6 +75362,7 @@ drained h13
 lease 28 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 10 h10 3
 graphics_send 1 0
@@ -75506,6 +75606,7 @@ Signal Q2 F8 1 -> ok
 retire
 retire
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 22 back
@@ -75638,6 +75739,7 @@ drained h15
 drained h10
 lease 21 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 108
@@ -76160,6 +76262,7 @@ drained h10
 drained h12
 lease 21 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 0
 lingered 6 0
@@ -76190,8 +76293,6 @@ handle_sent 6 h15
 mips::sent 6
 lease 22 closed
 Signal Q2 F8 2 -> err 0x8ABC00B1
-slots_showing 6 0
-mips::remade 0
 slots_showing 6 0
 mips::remade 0
 texevents::take 1
@@ -77323,6 +77424,7 @@ execute Q2 L21
 drained h14
 lease 23 closed
 Signal Q2 F8 2 -> err 0x8ABC00B1
+mips::remade 0
 texevents::take 1
 linger 6 h13 2
 mirror_now 7
@@ -78095,6 +78197,7 @@ drained h10
 lease 21 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 8 h10 2
 due 1
@@ -78553,6 +78656,7 @@ drained h11
 drained h12
 lease 22 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 4 h10 5
 graphics_send 1 0
@@ -78716,6 +78820,7 @@ drained h11
 drained h8
 lease 23 closed
 retire
+mips::remade 0
 texevents::take 1
 linger 2 h8 2
 graphics_send 1 0
@@ -78791,10 +78896,9 @@ mips::sent 2
 lease 18 closed
 Signal Q2 F8 1 -> ok
 slots_showing 10 1
-mips::remade 1
-remake 100
 slots_showing 2 2
-mips::remade 2
+mips::remade 3
+remake 100
 remake 20
 remake 21
 texevents::take 0
@@ -79196,6 +79300,7 @@ drained h12
 lease 20 closed
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 1 h12 5
 graphics_send 1 0
@@ -79251,7 +79356,6 @@ mips::sent 1
 lease 26 closed
 retire
 slots_showing 6 0
-mips::remade 0
 slots_showing 1 1
 mips::remade 1
 remake 10
@@ -79837,6 +79941,7 @@ drained h10
 lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 111
@@ -80111,6 +80216,7 @@ drained h12
 drained h10
 lease 22 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 9 h15 0
 linger 11 h12 0
@@ -80660,6 +80766,7 @@ lease 21 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 102
@@ -81038,6 +81145,7 @@ execute Q2 L24
 lease 20 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 11 h10 5
 graphics_send 1 0
@@ -81333,6 +81441,7 @@ execute Q2 L19
 drained h10
 lease 21 closed
 Signal Q2 F8 2 -> ok
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 105
@@ -83134,9 +83243,6 @@ lease 26 closed
 slots_showing 13 1
 mips::remade 1
 remake 130
-slots_showing 13 1
-mips::remade 1
-remake 130
 texevents::take 1
 linger 5 h13 0
 linger 3 h8 0
@@ -83449,10 +83555,9 @@ handle_sent 9 h10
 mips::sent 9
 lease 18 closed
 slots_showing 13 1
+slots_showing 9 0
 mips::remade 1
 remake 130
-slots_showing 9 0
-mips::remade 0
 texevents::take 0
 due 0
 lingered 3 0
@@ -84046,6 +84151,7 @@ drained h11
 drained h12
 lease 29 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
+mips::remade 0
 texevents::take 1
 linger 13 h10 3
 graphics_send 1 0
@@ -84123,6 +84229,7 @@ drained h10
 drained h8
 lease 20 closed
 retire
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 113
@@ -84719,6 +84826,7 @@ drained h15
 lease 25 closed
 Signal Q2 F8 2 -> ok
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 25 back
@@ -84870,6 +84978,7 @@ execute Q2 L25
 drained h12
 lease 26 closed
 Signal Q2 F8 2 -> ok
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 made list 0
@@ -84918,6 +85027,7 @@ drained h13
 drained h12
 lease 34 closed
 Signal Q2 F8 4 -> ok
+mips::remade 0
 texevents::take 1
 linger 13 h12 5
 linger 5 h13 5
@@ -85448,7 +85558,6 @@ mips::sent 0
 lease 21 closed
 Signal Q2 F8 1 -> ok
 slots_showing 9 0
-mips::remade 0
 slots_showing 0 0
 mips::remade 0
 texevents::take 1
@@ -85588,6 +85697,7 @@ drained h12
 lease 24 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 13 h10 2
 linger 2 h14 2
@@ -85786,11 +85896,10 @@ mips::sent 14
 lease 24 closed
 Signal Q2 F8 2 -> ok
 slots_showing 2 2
-mips::remade 2
+slots_showing 14 2
+mips::remade 4
 remake 20
 remake 21
-slots_showing 14 2
-mips::remade 2
 remake 140
 remake 141
 texevents::take 1
@@ -85962,6 +86071,7 @@ drained h11
 drained h10
 lease 20 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 112
@@ -86482,7 +86592,6 @@ mips::sent 5
 lease 23 closed
 Signal Q2 F8 1 -> ok
 slots_showing 6 0
-mips::remade 0
 slots_showing 5 2
 mips::remade 2
 remake 50
@@ -86948,11 +87057,10 @@ mips::sent 9
 lease 20 closed
 Signal Q2 F8 1 -> ok
 slots_showing 2 2
+slots_showing 9 0
 mips::remade 2
 remake 20
 remake 21
-slots_showing 9 0
-mips::remade 0
 texevents::take 1
 linger 0 h12 4
 mirror_now 6
@@ -87073,7 +87181,6 @@ mips::sent 1
 lease 20 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
 slots_showing 6 0
-mips::remade 0
 slots_showing 1 1
 mips::remade 1
 remake 10
@@ -87294,6 +87401,7 @@ drained h11
 lease 20 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 110
@@ -87353,6 +87461,7 @@ drained h11
 lease 19 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
 retire
+mips::remade 0
 texevents::take 1
 linger 1 h12 5
 linger 12 h11 5
@@ -88724,6 +88833,7 @@ drained h13
 drained h10
 lease 23 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 103
@@ -88798,7 +88908,6 @@ handle_sent 0 h12
 mips::sent 0
 lease 21 closed
 slots_showing 15 0
-mips::remade 0
 slots_showing 0 0
 mips::remade 0
 texevents::take 1
@@ -89018,6 +89127,7 @@ drained h11
 lease 26 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 14 h15 5
 graphics_send 1 0
@@ -89110,6 +89220,7 @@ execute Q2 L19
 lease 20 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
 retire
+mips::remade 0
 texevents::take 1
 linger 9 h10 7
 linger 10 h10 7
@@ -89353,6 +89464,7 @@ execute Q2 L21
 drained h10
 lease 22 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 5 h14 1
 linger 1 h12 1
@@ -90188,6 +90300,7 @@ drained h11
 lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 1 h11 5
 mirror_now 9
@@ -90365,6 +90478,7 @@ drained h12
 drained h10
 lease 27 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 made list 0
@@ -90408,6 +90522,7 @@ drained h10
 lease 33 closed
 Signal Q2 F8 3 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 0
 lingered 3 0
@@ -90711,6 +90826,7 @@ drained h8
 lease 21 closed
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 2 h11 4
 linger 8 h9 4
@@ -91154,6 +91270,7 @@ drained h11
 lease 19 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 105
@@ -91248,6 +91365,7 @@ drained h13
 lease 21 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
 retire
+mips::remade 0
 texevents::take 1
 linger 14 h12 4
 graphics_send 1 0
@@ -91297,7 +91415,6 @@ lease 27 closed
 Signal Q2 F8 2 -> err 0x8ABC00B1
 retire
 slots_showing 0 0
-mips::remade 0
 slots_showing 5 2
 mips::remade 2
 remake 50
@@ -91743,6 +91860,7 @@ drained h11
 lease 21 closed
 retire
 retire
+mips::remade 0
 texevents::take 1
 due 2
 mirror_now 104
@@ -92125,6 +92243,7 @@ drained h13
 drained h12
 lease 24 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 12 h15 6
 linger 7 h10 6
@@ -93591,6 +93710,7 @@ drained h14
 lease 21 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 21 back
@@ -94265,7 +94385,6 @@ mips::sent 4
 lease 20 closed
 retire
 slots_showing 6 0
-mips::remade 0
 slots_showing 4 1
 mips::remade 1
 remake 40
@@ -94406,6 +94525,7 @@ drained h10
 lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 7 h13 7
 linger 8 h10 7
@@ -94738,6 +94858,7 @@ drained h14
 lease 25 closed
 Signal Q2 F8 2 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 4 h13 2
 graphics_send 1 0
@@ -95199,6 +95320,7 @@ drained h14
 lease 30 closed
 Signal Q2 F8 3 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 13 h11 6
 linger 5 h11 6
@@ -95303,6 +95425,7 @@ execute Q2 L19
 drained h13
 lease 20 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 20 back
@@ -95572,7 +95695,6 @@ lease 26 closed
 Signal Q2 F8 1 -> ok
 retire
 slots_showing 9 0
-mips::remade 0
 slots_showing 1 1
 mips::remade 1
 remake 10
@@ -96332,6 +96454,7 @@ drained h9
 lease 18 closed
 retire
 retire
+mips::remade 0
 texevents::take 0
 due 0
 lingered 2 0
@@ -96696,11 +96819,10 @@ lease 21 closed
 Signal Q2 F8 1 -> ok
 retire
 slots_showing 14 2
+slots_showing 6 0
 mips::remade 2
 remake 140
 remake 141
-slots_showing 6 0
-mips::remade 0
 texevents::take 0
 due 1
 mirror_now 105
@@ -96908,7 +97030,6 @@ mips::sent 4
 lease 23 closed
 Signal Q2 F8 1 -> ok
 slots_showing 0 0
-mips::remade 0
 slots_showing 4 1
 mips::remade 1
 remake 40
@@ -97064,6 +97185,7 @@ lease 24 closed
 Signal Q2 F8 2 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 5 h14 1
 due 0
@@ -97132,6 +97254,7 @@ execute Q2 L20
 drained h14
 lease 21 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 9 h10 1
 mirror_now 9
@@ -97191,6 +97314,7 @@ drained h10
 drained h13
 lease 20 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 107
@@ -97324,6 +97448,7 @@ execute Q2 L24
 drained h10
 lease 25 closed
 Signal Q2 F8 2 -> ok
+mips::remade 0
 texevents::take 1
 linger 12 h10 6
 linger 2 h14 6
@@ -97481,6 +97606,7 @@ drained h11
 lease 31 closed
 Signal Q2 F8 3 -> ok
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 made list 0
@@ -97693,6 +97819,7 @@ drained h12
 drained h15
 lease 27 closed
 Signal Q2 F8 2 -> ok
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 made list 0
@@ -97815,6 +97942,7 @@ drained h10
 drained h13
 lease 26 closed
 Signal Q2 F8 2 -> ok
+mips::remade 0
 texevents::take 1
 linger 8 h10 6
 linger 15 h11 6
@@ -98486,6 +98614,7 @@ drained h12
 lease 23 closed
 Signal Q2 F8 2 -> ok
 retire
+mips::remade 0
 texevents::take 1
 due 2
 mirror_now 106
@@ -98660,11 +98789,10 @@ lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
 slots_showing 5 2
+slots_showing 6 0
 mips::remade 2
 remake 50
 remake 51
-slots_showing 6 0
-mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 23 back
@@ -98728,6 +98856,7 @@ lease 32 closed
 Signal Q2 F8 3 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 14 h10 1
 linger 1 h10 1
@@ -98865,6 +98994,7 @@ lease 24 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 allocators::open 0 L19 -> lease 25
@@ -99601,6 +99731,7 @@ execute Q2 L22
 drained h13
 lease 23 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 13 h11 1
 linger 7 h13 1
@@ -99773,6 +99904,7 @@ lease 27 closed
 Signal Q2 F8 2 -> err 0x8ABC00B1
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 2 h12 6
 graphics_send 1 0
@@ -100903,6 +101035,7 @@ drained h10
 drained h12
 lease 23 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 8 h12 6
 graphics_send 1 0
@@ -101599,6 +101732,7 @@ execute Q2 L24
 drained h10
 lease 23 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 9 h12 1
 graphics_send 1 0
@@ -103033,6 +103167,7 @@ drained h11
 drained h14
 lease 26 closed
 Signal Q2 F8 2 -> err 0x8ABC00B1
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 112
@@ -103558,6 +103693,7 @@ lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 102
@@ -103962,6 +104098,7 @@ drained h10
 drained h14
 lease 21 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 21 back
@@ -104031,6 +104168,7 @@ lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 0
 due 0
 lingered 0 0
@@ -104119,6 +104257,7 @@ drained h11
 drained h14
 lease 20 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 107
@@ -104197,6 +104336,7 @@ drained h15
 lease 26 closed
 Signal Q2 F8 2 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 0
 lingered 6 0
@@ -104277,6 +104417,7 @@ drained h12
 lease 27 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
 retire
+mips::remade 0
 texevents::take 1
 linger 0 h10 1
 graphics_send 1 0
@@ -104683,6 +104824,7 @@ execute Q2 L21
 drained h14
 lease 20 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 0
 due 0
 lingered 3 0
@@ -105607,11 +105749,10 @@ mips::sent 0
 lease 19 closed
 Signal Q2 F8 1 -> ok
 slots_showing 8 2
+slots_showing 0 0
 mips::remade 2
 remake 80
 remake 81
-slots_showing 0 0
-mips::remade 0
 texevents::take 0
 due 1
 mirror_now 109
@@ -105734,6 +105875,7 @@ lease 26 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 mirror_now 9
 mirror_now 15
@@ -105828,6 +105970,7 @@ execute Q2 L25
 drained h11
 lease 26 closed
 Signal Q2 F8 2 -> ok
+mips::remade 0
 texevents::take 1
 linger 3 h11 3
 linger 6 h11 3
@@ -105911,11 +106054,10 @@ mips::sent 9
 lease 21 closed
 Signal Q2 F8 1 -> ok
 slots_showing 2 2
+slots_showing 9 0
 mips::remade 2
 remake 20
 remake 21
-slots_showing 9 0
-mips::remade 0
 texevents::take 1
 linger 1 h13 6
 graphics_send 1 0
@@ -106004,6 +106146,7 @@ lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 0
 due 0
 lingered 0 0
@@ -106089,6 +106232,7 @@ lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 6 h10 1
 linger 10 h13 1
@@ -106330,11 +106474,10 @@ mips::sent 7
 lease 21 closed
 Signal Q2 F8 1 -> ok
 slots_showing 11 2
-mips::remade 2
+slots_showing 7 1
+mips::remade 3
 remake 110
 remake 111
-slots_showing 7 1
-mips::remade 1
 remake 70
 texevents::take 1
 graphics_send 1 0
@@ -106458,6 +106601,7 @@ drained h11
 lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 22 back
@@ -106891,6 +107035,7 @@ lease 25 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 104
@@ -107359,6 +107504,7 @@ drained h11
 drained h13
 lease 22 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 0 h11 5
 graphics_send 1 0
@@ -107477,6 +107623,7 @@ drained h10
 lease 31 closed
 Signal Q2 F8 2 -> err 0x8ABC00B1
 retire
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 100
@@ -107571,6 +107718,7 @@ drained h10
 lease 26 closed
 Signal Q2 F8 2 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 108
@@ -107810,6 +107958,7 @@ drained h15
 lease 22 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 0 h15 1
 linger 10 h10 1
@@ -108107,6 +108256,7 @@ drained h10
 lease 21 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 linger 1 h12 3
 graphics_send 1 0
@@ -108982,7 +109132,6 @@ mips::sent 5
 lease 31 closed
 retire
 slots_showing 15 0
-mips::remade 0
 slots_showing 5 2
 mips::remade 2
 remake 50
@@ -109286,6 +109435,7 @@ lease 27 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 0
 due 1
 mirror_now 100
@@ -109677,6 +109827,7 @@ drained h12
 lease 22 closed
 Signal Q2 F8 2 -> ok
 retire
+mips::remade 0
 texevents::take 0
 due 2
 mirror_now 109
@@ -110026,6 +110177,7 @@ lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 linger 5 h12 6
 linger 6 h10 6
@@ -110754,6 +110906,7 @@ drained h13
 drained h10
 lease 21 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 linger 8 h13 1
 graphics_send 1 0
@@ -111193,6 +111346,7 @@ execute Q2 L21
 drained h11
 lease 22 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 made list 0
@@ -112311,6 +112465,7 @@ execute Q2 L26
 drained h11
 drained h8
 lease 19 closed
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 allocators::open 0 L21 -> lease 21
@@ -112472,6 +112627,7 @@ drained h14
 lease 22 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
 retire
+mips::remade 0
 texevents::take 1
 linger 0 h14 2
 mirror_now 13
@@ -112802,6 +112958,7 @@ drained h14
 drained h10
 lease 22 closed
 Signal Q2 F8 1 -> ok
+mips::remade 0
 texevents::take 1
 mirror_now 3
 due 0
@@ -113588,10 +113745,6 @@ slots_showing 2 2
 mips::remade 2
 remake 20
 remake 21
-slots_showing 2 2
-mips::remade 2
-remake 20
-remake 21
 texevents::take 1
 linger 6 h14 1
 graphics_send 1 0
@@ -113916,6 +114069,7 @@ drained h14
 lease 25 closed
 Signal Q2 F8 1 -> err 0x8ABC00B0
 retire
+mips::remade 0
 texevents::take 1
 linger 2 h14 2
 graphics_send 1 0
@@ -114103,6 +114257,7 @@ lease 25 closed
 Signal Q2 F8 1 -> ok
 retire
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 lease 25 back
@@ -114615,6 +114770,7 @@ drained h12
 lease 23 closed
 Signal Q2 F8 1 -> ok
 retire
+mips::remade 0
 texevents::take 1
 graphics_send 1 0
 allocators::open 0 L23 -> lease 24
