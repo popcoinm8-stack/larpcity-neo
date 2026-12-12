@@ -22,6 +22,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -63,6 +64,9 @@ struct TexSendCalls {
   std::vector<texevents::ObjectUpload> (*take_objects)() = nullptr;
   void (*handle_sent)(u64 handle, const HostedRef& hosted) = nullptr;
   std::vector<u64> (*slots_showing)(u64 handle) = nullptr;
+  // Ours (larp #5399): texevents::slots_showing_batch. Left unset by a table that sets slots_showing: then
+  // slots_showing once per distinct handle.
+  std::vector<u64> (*slots_showing_batch)(std::span<const u64> handles) = nullptr;
   // ---- a registry texture (texevents::Hosted) and an upload of a drain ----
   // Hosted::texture(Maker::Drain) (null: none), made, ready, rest, drained, set_sent.
   ID3D12Resource* (*hosted_texture)(const HostedRef& hosted) = nullptr;
@@ -101,6 +105,11 @@ struct TexSendCalls {
                        u32 from_sub) = nullptr;
   // ---- held until the submission finished: host::retire ----
   void (*retire_buffer)(texevents::ResourceRef buffer) = nullptr;
+  // Ours (larp #5399): host::retire_release(bytes, unique): distinct upload buffers held in one retirement, weighed
+  // by their bytes; and a buffer's width (GetDesc().Width). Left unset by a table that sets retire_buffer: then
+  // retire_buffer once per distinct buffer.
+  void (*retire_buffers)(std::vector<texevents::ResourceRef> unique, usize bytes) = nullptr;
+  u64 (*buffer_width)(ID3D12Resource* buffer) = nullptr;
   void (*retire_host)(std::shared_ptr<resource::HostTexture> host) = nullptr;
   // ---- card_ready ----
   // Host::make_card_work (gpu-host-16a's host_relay.h).
@@ -109,6 +118,25 @@ struct TexSendCalls {
 [[nodiscard]] const TexSendCalls& texsend_calls() noexcept;
 // Sets the table: set entries replace the real ones.
 void set_texsend_calls(const TexSendCalls& calls) noexcept;
+
+namespace detail {
+// Ours (larp #5399): `items` with a repeated key (`key_of`) once, in first-seen order, and the sum of the kept ones'
+// `bytes_of` (saturating).
+template <class T, class KeyOf, class BytesOf>
+[[nodiscard]] std::pair<std::vector<T>, usize> dedup_by_key(std::vector<T> items, KeyOf key_of, BytesOf bytes_of) {
+  std::unordered_set<usize> seen;
+  std::vector<T> unique;
+  unique.reserve(items.size());
+  usize total = 0;
+  for (T& item : items) {
+    if (!seen.insert(static_cast<usize>(key_of(item))).second) continue;
+    const usize bytes = static_cast<usize>(bytes_of(item));
+    total = bytes > static_cast<usize>(-1) - total ? static_cast<usize>(-1) : total + bytes;
+    unique.push_back(std::move(item));
+  }
+  return {std::move(unique), total};
+}
+}  // namespace detail
 [[nodiscard]] TexSendCalls real_texsend_calls() noexcept;
 
 // Host::texture_send: ahead of submission `number`'s lists, the mip handles' copies (mips_send), the drain of what the

@@ -10,6 +10,7 @@
 #include <unknwn.h>
 
 #include <format>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -329,4 +330,30 @@ TEST(gpu_host_texsends_real_and_hooks) {
   ho::fill_texsends_hooks();
   CK(larp::gpu::shadow::lookup_hooks().card_ready != nullptr);
   larp::gpu::shadow::set_lookup_hooks(saved);
+}
+
+// Ours (larp #5399): the dedup of upload buffers and of the slots of mip handles.
+TEST(host_texsends_dedup_upload_buffers_counts_unique_bytes_once) {
+  struct Buf {
+    usize ptr;
+    usize bytes;
+  };
+  const Buf a{0x1000, usize{32} << 20}, b{0x2000, usize{12} << 20}, c{0x3000, usize{32} << 20};
+  auto [unique, total] = larp::gpu::host::detail::dedup_by_key(
+      std::vector<Buf>{a, a, b, a, c, b}, [](const Buf& x) { return x.ptr; }, [](const Buf& x) { return x.bytes; });
+  CHECK(unique.size() == 3 && unique[0].ptr == a.ptr && unique[1].ptr == b.ptr && unique[2].ptr == c.ptr);
+  CHECK(total == (usize{32 + 12 + 32} << 20));
+  auto [none, none_bytes] = larp::gpu::host::detail::dedup_by_key(
+      std::vector<Buf>{}, [](const Buf& x) { return x.ptr; }, [](const Buf& x) { return x.bytes; });
+  CHECK(none.empty() && none_bytes == 0);
+}
+
+TEST(host_texsends_collect_slots_showing_skips_repeats_and_missing) {
+  std::map<u64, std::vector<std::pair<u64, int>>> by_address;
+  by_address[0x1000] = {{11, 0}, {12, 0}};
+  by_address[0x2000] = {{12, 0}, {13, 0}};
+  by_address[0x3000] = {{14, 0}};
+  const std::vector<u64> addresses{0x1000, 0x9999, 0x2000, 0x1000};
+  CHECK((te::detail::collect_slots_showing(addresses, by_address) == std::vector<u64>{11, 12, 13}));
+  CHECK(te::detail::collect_slots_showing(std::span<const u64>{}, by_address).empty());
 }

@@ -40,6 +40,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -380,6 +381,25 @@ void handle_shows(u64 handle, const resource::Words& key, u32 first, std::shared
 void handle_sent(u64 handle, const std::shared_ptr<Hosted>& hosted);
 // The title slots whose host slot shows the texture at `address`.
 [[nodiscard]] std::vector<u64> slots_showing(u64 address);
+// Ours (larp #5399, 0605797): every distinct title slot showing a texture at any of `addresses`, in first-seen order,
+// gathered under one registry lock.
+[[nodiscard]] std::vector<u64> slots_showing_batch(std::span<const u64> addresses);
+namespace detail {
+// slots_showing_batch's gathering over `by_address` (address -> its (slot, ...) pairs): a repeated address or slot
+// once, a missing address left out.
+template <class Map>
+[[nodiscard]] std::vector<u64> collect_slots_showing(std::span<const u64> addresses, const Map& by_address) {
+  std::unordered_set<u64> seen_addresses, seen_slots;
+  std::vector<u64> out;
+  for (const u64 address : addresses) {
+    if (!seen_addresses.insert(address).second) continue;
+    if (const auto entries = by_address.find(address); entries != by_address.end())
+      for (const auto& entry : entries->second)
+        if (seen_slots.insert(entry.first).second) out.push_back(entry.first);
+  }
+  return out;
+}
+}  // namespace detail
 
 // ---- Texture objects the title fills ----
 

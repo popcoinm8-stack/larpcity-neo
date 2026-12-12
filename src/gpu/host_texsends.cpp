@@ -5,6 +5,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <unordered_set>
 #include <utility>
 
 #include "larp/gpu/host_lists.h"
@@ -63,12 +64,48 @@ void keep_sent(Host& host, u64 number, ListRef list, std::unique_ptr<list::HeldL
 std::mutex g_ready_mu;
 std::optional<bool> g_ready;
 
+// Ours (larp #5399): upload buffers held until the submission finished, each distinct one once (a drain's uploads
+// share their arena's buffer), in one retirement weighed by their bytes.
+void retire_unique(std::vector<texevents::ResourceRef> buffers) {
+  if (buffers.empty()) return;
+  if (t().retire_buffers == nullptr) {
+    std::unordered_set<ID3D12Resource*> seen;
+    for (texevents::ResourceRef& b : buffers)
+      if (seen.insert(b.get()).second) t().retire_buffer(std::move(b));
+    return;
+  }
+  auto [unique, bytes] = detail::dedup_by_key(
+      std::move(buffers), [](const texevents::ResourceRef& b) { return reinterpret_cast<usize>(b.get()); },
+      [](const texevents::ResourceRef& b) -> usize {
+        const u64 w = t().buffer_width != nullptr ? t().buffer_width(b.get()) : 0;
+        return w > static_cast<u64>(static_cast<usize>(-1)) ? static_cast<usize>(-1) : static_cast<usize>(w);
+      });
+  if (!unique.empty()) t().retire_buffers(std::move(unique), bytes);
+}
+
+// Ours (larp #5399): the slots showing any of `handles`, each once, under one registry lock.
+std::vector<u64> slots_of(std::span<const u64> handles) {
+  if (t().slots_showing_batch != nullptr) return t().slots_showing_batch(handles);
+  std::unordered_set<u64> seen_handles, seen_slots;
+  std::vector<u64> out;
+  for (const u64 handle : handles) {
+    if (!seen_handles.insert(handle).second) continue;
+    for (const u64 slot : t().slots_showing(handle))
+      if (seen_slots.insert(slot).second) out.push_back(slot);
+  }
+  return out;
+}
+
 }  // namespace
 
 const TexSendCalls& texsend_calls() noexcept { return g_calls; }
 
 void set_texsend_calls(const TexSendCalls& calls) noexcept {
   const TexSendCalls real = real_texsend_calls();
+  // A table with its own slots_showing or retire_buffer (tests, refdiff) and no batch entry: the batch is made of
+  // those, not of the real registry's or retirement's.
+  const bool own_slots = calls.slots_showing != nullptr && calls.slots_showing_batch == nullptr;
+  const bool own_retire = calls.retire_buffer != nullptr && calls.retire_buffers == nullptr;
   g_calls = calls;
   auto fill = [](auto& entry, auto real_entry) {
     if (entry == nullptr) entry = real_entry;
@@ -108,6 +145,11 @@ void set_texsend_calls(const TexSendCalls& calls) noexcept {
   fill(g_calls.retire_buffer, real.retire_buffer);
   fill(g_calls.retire_host, real.retire_host);
   fill(g_calls.make_card_work, real.make_card_work);
+  if (!own_slots) fill(g_calls.slots_showing_batch, real.slots_showing_batch);
+  if (!own_retire) {
+    fill(g_calls.retire_buffers, real.retire_buffers);
+    fill(g_calls.buffer_width, real.buffer_width);
+  }
 }
 
 void texture_send(Host& host, u64 number) {
@@ -195,13 +237,17 @@ void texture_drain(Host& host, u64 number, texevents::Drained drained) {
     keep_sent(host, number, std::move(list), std::move(lease));
   }
   // Until this submission has finished (it is counted started). The Rust's Upload: the texture, then the buffer.
+  // Ours (larp #5399): each distinct buffer once, in one retirement.
+  std::vector<texevents::ResourceRef> uploaded;
+  uploaded.reserve(drained.uploads.size());
   for (texevents::Upload& each : drained.uploads) {
     texevents::Upload upload = std::move(each);
-    if (ID3D12Resource* const buffer = upload.buffer()) t().retire_buffer(texevents::ResourceRef::share(buffer));
+    if (ID3D12Resource* const buffer = upload.buffer()) uploaded.push_back(texevents::ResourceRef::share(buffer));
     upload.hosted.reset();
     upload.from = texevents::ResourceRef();
   }
   drained.uploads.clear();
+  retire_unique(std::move(uploaded));
   for (const u64 handle : drained.mirrors) t().mirror_now(handle);
 }
 
@@ -301,7 +347,7 @@ void mips_send(Host& host, u64 number) {
   }
   keep_sent(host, number, std::move(list), std::move(lease));
   // Until this submission has finished (it is counted started).
-  for (texevents::ResourceRef& buffer : buffers) t().retire_buffer(std::move(buffer));
+  retire_unique(std::move(buffers));
   buffers.clear();
   // drop(seen), drop(ops): in order, each its fields in the Rust's order.
   for (Seen& each : seen) each.hosted.reset();
@@ -322,12 +368,14 @@ void mips_send(Host& host, u64 number) {
     }
   }
   ops.clear();
-  for (auto& each : shows) {
-    auto [handle, hosted] = std::move(each);
-    const std::vector<u64> slots = t().slots_showing(handle);
-    t().mips_remade(slots.size());
-    for (const u64 slot : slots) t().remake(slot);
-  }
+  // Ours (larp #5399): the handles' slots gathered once, under one registry lock, each slot made again once.
+  std::vector<u64> handles;
+  handles.reserve(shows.size());
+  for (const auto& each : shows) handles.push_back(each.first);
+  shows.clear();
+  const std::vector<u64> slots = slots_of(handles);
+  t().mips_remade(slots.size());
+  for (const u64 slot : slots) t().remake(slot);
 }
 
 void object_send(Host& host, u64 number) {
