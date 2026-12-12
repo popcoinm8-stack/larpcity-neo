@@ -45,7 +45,7 @@ struct Source {
 
 // Global translator switches. LARP_NO_LIVE_QUADS is keyed separately by
 // rules_for, so selecting a pixel program leaves unrelated entries usable.
-inline constexpr std::array<std::string_view, 12> kSwitches = {
+inline constexpr std::array<std::string_view, 14> kSwitches = {
     "LARP_TABLE_BOUNDS",
     "LARP_DXIL_LAYOUT",
     "LARP_WIDE_SMEM",
@@ -53,6 +53,9 @@ inline constexpr std::array<std::string_view, 12> kSwitches = {
     "LARP_FAST_MINMAX",
     "LARP_MESH_COUNTS",
     "LARP_NATIVE_F16",
+    // Ours (larp #3600, #5136), as larp_shader::SWITCHES of LarpNeo-Fast2's Rust.
+    "LARP_FP16_FULL",
+    "LARP_IEEE_MUL",
     "LARP_LOOP_REPORT",
     "LARP_MESH_EDGE_FLAGS",
     "LARP_ROOT_CBV",
@@ -228,6 +231,9 @@ constexpr NormFactors norm_factors(u32 w) {
   const u32 base = 1u << w;
   return {1.0f / static_cast<f32>(base), static_cast<f32>(1.0 / static_cast<double>(base - 1))};
 }
+// Ours (larp #1509, LarpNeo-Fast2's f27bae9c): contiguous raw loads read in one (opt::kCoalesce). Bit 27: bits 7 to 26
+// are main's opt-in passes (with dense.h's 21). On by default, as Fast2 ran it (LICM is not ported).
+inline constexpr u32 kOptCoalesce = u32{1} << 27;
 
 // Two overlapping 32 KiB halves allow a fixed read up to 32 KiB from any
 // aligned base in the first half. Only publish complete 64 KiB views.
@@ -243,7 +249,8 @@ constexpr u32 mark(u32 units, u32 pages) noexcept {
   return units / kRows < pages ? units | kTag : units;
 }
 }  // namespace constant_pages
-inline constexpr u32 kOptAll = kOptDead | kOptFold | kOptReuse | kOptFacts | kOptLoads | kOptFixed | kOptFirst;
+inline constexpr u32 kOptAll = kOptDead | kOptFold | kOptReuse | kOptFacts | kOptLoads | kOptFixed | kOptFirst |
+                               kOptCoalesce;
 // LARP_SHADER_OPT's value; every pass when it is unset or unreadable.
 [[nodiscard]] u32 parse_shader_opt(std::optional<std::string_view> value) noexcept;
 // LARP_SHADER_LOOP_LIMIT's value; the default when it is unset, unreadable or 0.
@@ -325,6 +332,16 @@ struct HostShader {
 // `LARP_MESH_EDGE_FLAGS=1` reads it so; without it all ten bits are taken as
 // the index. Read once.
 [[nodiscard]] u32 corner_index_mask();
+// Ours (larp #5136, LarpNeo-Fast2's 560d54ee): whether the console's legacy multiplies (v_mul_legacy_f32,
+// v_mac_legacy_f32, v_mad_legacy_f32) are made plain IEEE products (LARP_IEEE_MUL=1 or on; off by default). The
+// legacy rule, 0 x anything = +0, costs every such product two compares, an or and a select; the plain product
+// differs from it only where a factor is zero: zero times infinity or NaN is NaN instead of +0, and a zero product
+// keeps its sign. Read by every translation, so it is one of kSwitches. Read once.
+[[nodiscard]] bool ieee_mul();
+namespace detail {
+// Tests on this thread: ieee_mul as if set (none: the environment's). Returns the earlier override.
+std::optional<bool> set_test_ieee_mul(std::optional<bool> on) noexcept;
+}  // namespace detail
 
 // The translation of a console shader container: its vertex, pixel, compute
 // or mesh program as a host DXIL container (emit/mod.rs `translate`). Host
