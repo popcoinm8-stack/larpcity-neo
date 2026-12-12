@@ -754,7 +754,23 @@ gpu::HostShader as_kept(const em::HostShader& s) {
 // then the files of the Rust's `larp_shader::sources()` in its order and its
 // shader_cache.rs last. The host-NVIDIA byte (upstream/0105) is this
 // process's (LARP_REFDIFF_HOST_NVIDIA=1).
+// Ours (the t7 port of LarpNeo-Fast2's fixes): the DXIL of an encoded translation (VSH1, stage, length, bytes), or
+// none where the bytes are not one.
+std::optional<std::span<const u8>> dxil_of(std::span<const u8> e) {
+  if (e.size() < 12 || std::memcmp(e.data(), "VSH1", 4) != 0) return std::nullopt;
+  const u32 len = static_cast<u32>(e[8]) | static_cast<u32>(e[9]) << 8 | static_cast<u32>(e[10]) << 16 |
+                  static_cast<u32>(e[11]) << 24;
+  if (e.size() - 12 < len) return std::nullopt;
+  return e.subspan(12, len);
+}
+
 int cache_run(const char* file, const char* cache, const char* spec) {
+  // Ours: LARP_REFDIFF_KEY_VERSION (the converter version in the entry's key; 2 here, 3 in LarpNeo-Fast2's Rust,
+  // whose entries carry direct_constants) and LARP_REFDIFF_FP16_BYTE (0 or 1: the native-FP16 byte that Rust's
+  // build() hashes before the passes since larp #3600; unset: none), to name the entries of that cache.
+  const char* const key_version = std::getenv("LARP_REFDIFF_KEY_VERSION");
+  const u32 version = key_version != nullptr ? static_cast<u32>(std::strtoul(key_version, nullptr, 10)) : 2;
+  const char* const fp16_byte = std::getenv("LARP_REFDIFF_FP16_BYTE");
   std::string text;
   if (!file_text(spec, &text)) return 2;
   std::vector<std::string> lines;
@@ -792,9 +808,11 @@ int cache_run(const char* file, const char* cache, const char* spec) {
     if (const char* value = std::getenv(std::string(name).c_str())) build.update(value, std::strlen(value));
     build.pod(u8{0});
   }
+  if (fp16_byte != nullptr) build.pod(static_cast<u8>(std::strtoul(fp16_byte, nullptr, 10) != 0));
   build.pod(em::shader_opt());
   const std::array<u8, 32> id = build.finish256();
   std::printf("build %s\n", hex(id).c_str());
+  u64 dxil_matched = 0;
 
   std::vector<u8> data;
   if (!file_bytes(file, &data)) return 2;
@@ -812,7 +830,7 @@ int cache_run(const char* file, const char* cache, const char* spec) {
       Blake3 key;
       key.update(name.data(), name.size());
       key.pod(u8{0});
-      key.pod(u32{2});
+      key.pod(version);
       key.update(id);
       key.pod(static_cast<u8>(em::host_uses_wave32()));
       key.pod(static_cast<u8>(diagnostics));
@@ -844,12 +862,21 @@ int cache_run(const char* file, const char* cache, const char* spec) {
           result = out;
         } else if (ours == kept) {
           ++matched;
+          ++dxil_matched;
           result = "match " + num(kept.size());
         } else {
           ++differed;
           usize d = 0;
           while (d < ours.size() && d < kept.size() && ours[d] == kept[d]) ++d;
           result = "differ at " + num(d) + " (ours " + num(ours.size()) + ", kept " + num(kept.size()) + ")";
+          // Ours: whether the DXIL itself is the same (the rest of the entry may differ by the encoding's version).
+          const auto a = dxil_of(ours), b = dxil_of(kept);
+          if (a && b && a->size() == b->size() && std::memcmp(a->data(), b->data(), a->size()) == 0) {
+            ++dxil_matched;
+            result += " dxil-same";
+          } else {
+            result += " dxil-differs";
+          }
         }
       }
       std::printf("%llu %s %s %s\n", static_cast<unsigned long long>(found), quad_masked ? "qm" : "sh", entry.c_str(),
@@ -858,6 +885,7 @@ int cache_run(const char* file, const char* cache, const char* spec) {
     ++found;
     at += 3;
   }
+  std::printf("dxil same %llu\n", static_cast<unsigned long long>(dxil_matched));
   std::printf("containers %llu: match %llu, differ %llu, error %llu, no file %llu\n",
               static_cast<unsigned long long>(found), static_cast<unsigned long long>(matched),
               static_cast<unsigned long long>(differed), static_cast<unsigned long long>(failed),
