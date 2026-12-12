@@ -144,7 +144,8 @@ std::atomic<u32> g_title_limit{0};
 constexpr u32 kLoopReportMark = 0x4c4f'4f50;
 
 // The passes that run over the module in `finish` (bitcode/opt.rs MODULE).
-constexpr u32 kOptModule = kOptDead | kOptFold | kOptReuse | kOptFacts | kOptLoads | kOptFixed;
+// (Ours: with larp #1509's COALESCE and #4536's LICM bits, as Fast2's Rust opt::MODULE.)
+constexpr u32 kOptModule = kOptDead | kOptFold | kOptReuse | kOptFacts | kOptLoads | kOptFixed | kOptCoalesce;
 
 constexpr u32 next_multiple_of(u32 x, u32 n) noexcept {
   const u32 r = x % n;

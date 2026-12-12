@@ -50,10 +50,12 @@
 // and leaves it as far as the passes came.
 #include "larp/shader/emit/amd_compat.h"
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <limits>
 #include <map>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -830,8 +832,155 @@ struct Optimiser {
             return std::nullopt;
         }
       }
+      case Op::Call: {
+        // Ours (larp #1509): UMax (39) and UMin (40) of dx.op.binary.i32 with known terms, or a clamp a bound proves
+        // redundant.
+        if (at(m.funcs_, code).name != "dx.op.binary.i32") return std::nullopt;
+        const std::vector<V> args = m.insts_[i].op.args;
+        if (args.size() != 3) return std::nullopt;
+        const auto opk = int_k(args[0]);
+        if (!opk) return std::nullopt;
+        const u64 op = opk->second;
+        const auto pa = int_k(args[1]);
+        const auto pb = int_k(args[2]);
+        const std::optional<u32> ka = pa ? std::optional<u32>(static_cast<u32>(pa->second)) : std::nullopt;
+        const std::optional<u32> kb = pb ? std::optional<u32>(static_cast<u32>(pb->second)) : std::nullopt;
+        if (ka && kb) {
+          if (op == 39) return m.i32_const(std::max(*ka, *kb));
+          if (op == 40) return m.i32_const(std::min(*ka, *kb));
+          return std::nullopt;
+        }
+        if (args[1] == args[2] && (op == 39 || op == 40)) return args[1];
+        V dyn{};
+        u32 kk = 0;
+        if (ka && !kb) {
+          dyn = args[2];
+          kk = *ka;
+        } else if (!ka && kb) {
+          dyn = args[1];
+          kk = *kb;
+        } else {
+          return std::nullopt;
+        }
+        if (op == 39 && kk == 0) return dyn;
+        if (op == 39 && kk == 0xFFFF'FFFFu) return m.i32_const(0xFFFF'FFFFu);
+        if (op == 40 && kk == 0) return m.i32_const(0);
+        if (op == 40 && kk == 0xFFFF'FFFFu) return dyn;
+        if (op == 40 && max_u32_bound(dyn, 4) <= kk) return dyn;
+        return std::nullopt;
+      }
       default:
         return std::nullopt;
+    }
+  }
+
+  // Ours (larp #1509): if `v` is a dword read from one of the host's own root SRV tables (kSlotTables or kSlotShifts
+  // in kRootCbvSpace, SRV class 0), that table's register slot.
+  [[nodiscard]] std::optional<u8> host_table_slot(V v) const {
+    if (v.kind != V::Inst) return std::nullopt;
+    const Op& bc = at(m.insts_, v.index).op;
+    if (bc.kind != Op::Cast || static_cast<Cast>(bc.code) != Cast::Bitcast || bc.a.kind != V::Inst) return std::nullopt;
+    const Op& ex = at(m.insts_, bc.a.index).op;
+    if (ex.kind != Op::Extract || ex.code != 0 || ex.a.kind != V::Inst) return std::nullopt;
+    const Op& load = at(m.insts_, ex.a.index).op;
+    if (load.kind != Op::Call || !at(m.funcs_, load.code).name.starts_with("dx.op.rawBufferLoad.")) return std::nullopt;
+    const auto call = [&](V val, std::string_view want) -> const std::vector<V>* {
+      if (val.kind != V::Inst) return nullptr;
+      const Op& c = at(m.insts_, val.index).op;
+      if (c.kind != Op::Call || at(m.funcs_, c.code).name != want) return nullptr;
+      return &c.args;
+    };
+    if (load.args.size() < 2) return std::nullopt;
+    const std::vector<V>* annotated = call(load.args[1], "dx.op.annotateHandle");
+    if (annotated == nullptr || annotated->size() < 2) return std::nullopt;
+    const std::vector<V>* made = call((*annotated)[1], "dx.op.createHandleFromBinding");
+    if (made == nullptr || made->size() < 2) return std::nullopt;
+    const V bind = (*made)[1];
+    if (bind.kind != V::Const) return std::nullopt;
+    const Const& agg = at(m.consts_, bind.index).second;
+    if (agg.kind != Const::Aggregate) return std::nullopt;
+    const auto field = [&](usize n) -> std::optional<u64> {
+      if (n >= agg.fields.size()) return std::nullopt;
+      const Const& c = at(m.consts_, agg.fields[n]).second;
+      if (c.kind != Const::Int) return std::nullopt;
+      return static_cast<u64>(c.value) & 0xFFFF'FFFFu;
+    };
+    const auto space = field(2), cls = field(3);
+    if (!space || *space != u64{shader::kRootCbvSpace} || !cls || *cls != 0) return std::nullopt;
+    const auto slot = field(0);
+    if (!slot) return std::nullopt;
+    if (*slot == u64{shader::kSlotShifts}) return shader::kSlotShifts;
+    if (*slot == u64{shader::kSlotTables}) return shader::kSlotTables;
+    return std::nullopt;
+  }
+
+  // Ours (larp #1509): an upper bound on an unsigned 32-bit integer value (u32 max if unknown).
+  [[nodiscard]] u32 max_u32_bound(V v, u32 depth) const {
+    if (const auto kv = int_k(v)) return static_cast<u32>(kv->second);
+    if (depth == 0) return 0xFFFF'FFFFu;
+    if (host_table_slot(v) == std::optional<u8>(shader::kSlotShifts)) return 12;
+    if (v.kind != V::Inst) return 0xFFFF'FFFFu;
+    const Op& op = at(m.insts_, v.index).op;
+    const auto k32 = [&](V x, u64 want) { return int_k(x) == std::optional<std::pair<u32, u64>>(std::pair{32u, want}); };
+    switch (op.kind) {
+      case Op::Bin: {
+        const auto bin = static_cast<Bin>(op.code);
+        if (bin == Bin::Add || bin == Bin::Or) {
+          const u64 s = u64{max_u32_bound(op.a, depth - 1)} + max_u32_bound(op.b, depth - 1);
+          return s > 0xFFFF'FFFFu ? 0xFFFF'FFFFu : static_cast<u32>(s);
+        }
+        if (bin == Bin::And) return std::min(max_u32_bound(op.a, depth - 1), max_u32_bound(op.b, depth - 1));
+        if (bin == Bin::LShr || bin == Bin::Shl) {
+          const auto sh = int_k(op.b);
+          if (!sh || sh->second >= 32) return 0xFFFF'FFFFu;
+          const u32 s = static_cast<u32>(sh->second);
+          const u32 mx = max_u32_bound(op.a, depth - 1);
+          if (bin == Bin::LShr) return mx >> s;
+          return mx <= (0xFFFF'FFFFu >> s) ? mx << s : 0xFFFF'FFFFu;
+        }
+        return 0xFFFF'FFFFu;
+      }
+      case Op::Cast: {
+        if (static_cast<Cast>(op.code) != Cast::ZExt) return 0xFFFF'FFFFu;
+        const std::optional<u32> b = int_bits(type_of(op.a));
+        if (b && *b < 32) return (u32{1} << *b) - 1;
+        return 0xFFFF'FFFFu;
+      }
+      case Op::Select: {
+        const V cond = op.a, t = op.b, f = op.c;
+        // `in_heap ? entry << 4 : ...` of a table list's constant view dword: within the constants' reach.
+        const auto is_in_heap_offset = [&](V c, V arm) {
+          if (c.kind != V::Inst) return false;
+          const Op& cmp = at(m.insts_, c.index).op;
+          if (cmp.kind != Op::Cmp || cmp.code != pred::kNe) return false;
+          V flag{};
+          if (k32(cmp.b, 0)) {
+            flag = cmp.a;
+          } else if (k32(cmp.a, 0)) {
+            flag = cmp.b;
+          } else {
+            return false;
+          }
+          if (flag.kind != V::Inst) return false;
+          const Op& top = at(m.insts_, flag.index).op;
+          if (top.kind != Op::Bin || static_cast<Bin>(top.code) != Bin::LShr) return false;
+          const V entry = top.a;
+          if (!k32(top.b, 31) || host_table_slot(entry) != std::optional<u8>(shader::kSlotTables)) return false;
+          if (arm.kind != V::Inst) return false;
+          const Op& sh = at(m.insts_, arm.index).op;
+          return sh.kind == Op::Bin && static_cast<Bin>(sh.code) == Bin::Shl && sh.a == entry && k32(sh.b, 4);
+        };
+        if (is_in_heap_offset(cond, t))
+          return std::max(static_cast<u32>(shader::kConstantsReach), max_u32_bound(f, depth - 1));
+        return std::max(max_u32_bound(t, depth - 1), max_u32_bound(f, depth - 1));
+      }
+      case Op::Call: {
+        if (op.args.size() == 3 && at(m.funcs_, op.code).name == "dx.op.binary.i32" && k32(op.args[0], 40))
+          return std::min(max_u32_bound(op.args[1], depth - 1), max_u32_bound(op.args[2], depth - 1));
+        return 0xFFFF'FFFFu;
+      }
+      default:
+        return 0xFFFF'FFFFu;
     }
   }
 
@@ -2268,6 +2417,282 @@ struct Optimiser {
     }
   }
 
+  // Ours (larp #1509, LarpNeo-Fast2's f27bae9c): COALESCE, contiguous provably non-wrapping intra-block scalar
+  // rawBufferLoad.f32 calls (mask 1, align 4) on the same (handle, base, shift) merged into wide mask 3/7/15 loads.
+  bool coalesce_raw_loads() {
+    struct RawLoad {
+      u32 inst = 0;
+      usize pos = 0;
+      V handle{};
+      V raw_addr{};
+      std::optional<V> shift;
+      std::optional<V> base;
+      u32 offset = 0;
+      bool clamped = false;
+    };
+    const std::vector<Effect> fx = effects();
+    std::vector<bool> bad_use(m.insts_.size(), false);
+    std::map<u32, std::vector<u32>> extract0_users;
+    const auto mark = [&](V v) {
+      if (v.kind == V::Inst) bad_use.at(v.index) = true;
+    };
+    for (const Block& blk : m.blocks_) {
+      for (const u32 p : blk.phis) for_each_operand(at(m.insts_, p).op, mark);
+      for (const u32 j : blk.body) {
+        const Op& op = at(m.insts_, j).op;
+        if (op.kind == Op::Extract && op.code == 0 && op.a.kind == V::Inst) {
+          extract0_users[op.a.index].push_back(j);
+        } else {
+          for_each_operand(op, mark);
+        }
+      }
+      if (blk.term && blk.term->kind == Term::CondBr && blk.term->cond.kind == V::Inst) mark(blk.term->cond);
+    }
+    const auto is_k = [&](V x, u32 bits, u64 want) {
+      return int_k(x) == std::optional<std::pair<u32, u64>>(std::pair{bits, want});
+    };
+    const auto k32_of = [&](V x) -> std::optional<u32> {
+      const auto kv = int_k(x);
+      if (!kv || kv->first != 32) return std::nullopt;
+      return static_cast<u32>(kv->second);
+    };
+    const auto parse_load = [&](u32 inst_idx, usize pos) -> std::optional<RawLoad> {
+      const Op& op = at(m.insts_, inst_idx).op;
+      if (op.kind != Op::Call) return std::nullopt;
+      const std::vector<V>& args = op.args;
+      if (args.size() != 6 || at(m.funcs_, op.code).name != "dx.op.rawBufferLoad.f32" || !is_k(args[0], 32, 139) ||
+          !is_k(args[4], 8, 1) || !is_k(args[5], 32, 4))
+        return std::nullopt;
+      if (args[3].kind != V::Const || at(m.consts_, args[3].index).second.kind != Const::Undef) return std::nullopt;
+      RawLoad info;
+      info.inst = inst_idx;
+      info.pos = pos;
+      info.handle = args[1];
+      info.raw_addr = args[2];
+      V cur = info.raw_addr;
+      if (cur.kind == V::Inst) {
+        const Op& u = at(m.insts_, cur.index).op;
+        if (u.kind == Op::Call && u.args.size() == 3 && at(m.funcs_, u.code).name == "dx.op.binary.i32" &&
+            is_k(u.args[0], 32, 40)) {
+          if (is_k(u.args[2], 32, 0x7fff'ffc0)) {
+            cur = u.args[1];
+            info.clamped = true;
+          } else if (is_k(u.args[1], 32, 0x7fff'ffc0)) {
+            cur = u.args[2];
+            info.clamped = true;
+          }
+        }
+      }
+      if (cur.kind == V::Inst) {
+        const Op& sel = at(m.insts_, cur.index).op;
+        if (sel.kind == Op::Select && sel.c.kind == V::Inst && sel.a.kind == V::Inst) {
+          const V cond = sel.a, t_v = sel.b, f_v = sel.c;
+          const Op& add = at(m.insts_, f_v.index).op;
+          const Op& cmp = at(m.insts_, cond.index).op;
+          if (add.kind == Op::Bin && static_cast<Bin>(add.code) == Bin::Add && cmp.kind == Op::Cmp) {
+            std::optional<V> cand;
+            if (add.a == t_v) {
+              cand = add.b;
+            } else if (add.b == t_v) {
+              cand = add.a;
+            }
+            if (cand && ((cmp.code == pred::kIult && cmp.a == f_v && cmp.b == *cand) ||
+                         (cmp.code == pred::kIugt && cmp.a == *cand && cmp.b == f_v))) {
+              cur = t_v;
+              info.shift = *cand;
+            }
+          }
+        }
+      }
+      V base_v = cur;
+      u32 offset = 0;
+      for (int step = 0; step < 4; ++step) {
+        if (const auto k = k32_of(base_v)) {
+          if (u64{offset} + *k > 0xFFFF'FFFFu) return std::nullopt;
+          info.offset = offset + *k;
+          return info;
+        }
+        if (base_v.kind == V::Inst) {
+          const Op& b = at(m.insts_, base_v.index).op;
+          if (b.kind == Op::Bin && static_cast<Bin>(b.code) == Bin::Add) {
+            const auto ky = k32_of(b.b);
+            if (ky && u64{offset} + *ky <= 0xFFFF'FFFFu) {
+              offset += *ky;
+              base_v = b.a;
+              continue;
+            }
+            const auto kx = k32_of(b.a);
+            if (kx && u64{offset} + *kx <= 0xFFFF'FFFFu) {
+              offset += *kx;
+              base_v = b.b;
+              continue;
+            }
+          }
+        }
+        break;
+      }
+      info.base = base_v;
+      info.offset = offset;
+      return info;
+    };
+
+    bool any_changed = false;
+    const std::array<V, 4> mask_vals = {m.i8_const(1), m.i8_const(3), m.i8_const(7), m.i8_const(15)};
+    for (usize b = 0; b < m.blocks_.size(); ++b) {
+      if (m.blocks_[b].body.size() < 2) continue;
+      const std::vector<u32> body = m.blocks_[b].body;
+      std::map<u32, usize> pos_in_block;
+      for (usize pos = 0; pos < body.size(); ++pos) pos_in_block[body[pos]] = pos;
+      std::set<u32> deleted;
+      std::map<u32, usize> placed_before;
+      bool block_changed = false;
+      const auto place = [&](u32 inst, usize at_pos) {
+        const auto [it, fresh] = placed_before.try_emplace(inst, at_pos);
+        if (!fresh) it->second = std::min(it->second, at_pos);
+      };
+      const auto retarget = [&](u32 from, u32 lead, u32 ch) {
+        const auto users = extract0_users.find(from);
+        if (users == extract0_users.end()) return;
+        for (const u32 u : users->second) {
+          Op e;
+          e.kind = Op::Extract;
+          e.a = V::inst(lead);
+          e.code = ch;
+          m.insts_.at(u).op = std::move(e);
+        }
+      };
+      usize seg_start = 0;
+      while (seg_start < body.size()) {
+        usize seg_end = seg_start;
+        while (seg_end < body.size() && class_of(fx, body[seg_end]) != Effect::Writes) ++seg_end;
+        std::map<std::tuple<V, std::optional<V>, std::optional<V>>, std::vector<RawLoad>> groups;
+        for (usize pos = seg_start; pos < seg_end; ++pos) {
+          const u32 inst_id = body[pos];
+          if (bad_use.at(inst_id) || !extract0_users.contains(inst_id)) continue;
+          if (std::optional<RawLoad> info = parse_load(inst_id, pos))
+            groups[{info->handle, info->base, info->shift}].push_back(*info);
+        }
+        for (auto& [key, loads] : groups) {
+          if (loads.size() < 2) continue;
+          const auto& [handle_k, base, shift] = key;
+          (void)handle_k;
+          std::ranges::stable_sort(loads, [](const RawLoad& x, const RawLoad& y) {
+            return std::pair{x.offset, x.pos} < std::pair{y.offset, y.pos};
+          });
+          const u64 base_max = base ? u64{max_u32_bound(*base, 4)} : 0;
+          const u64 shift_max = shift ? u64{max_u32_bound(*shift, 4)} : 0;
+          struct Entry {
+            u32 offset;
+            RawLoad load;
+            std::vector<u32> dups;
+          };
+          std::vector<Entry> entries;
+          for (const RawLoad& l : loads) {
+            if (!entries.empty() && entries.back().offset == l.offset && entries.back().load.clamped == l.clamped) {
+              entries.back().dups.push_back(l.inst);
+            } else {
+              entries.push_back({l.offset, l, {}});
+            }
+          }
+          usize idx = 0;
+          while (idx < entries.size()) {
+            const u32 start_off = entries[idx].offset;
+            usize end = idx + 1;
+            bool any_clamped = entries[idx].load.clamped;
+            while (end < entries.size() && (end - idx) < 4) {
+              const u64 expected = u64{start_off} + 4 * u64{end - idx};
+              if (expected > 0xFFFF'FFFFu) break;
+              if (entries[end].offset != expected) break;
+              const bool clamped_here = any_clamped || entries[end].load.clamped;
+              const u64 limit = clamped_here ? u64{0x7fff'ffc0} : u64{0xFFFF'FFFFu};
+              if (base_max + expected + shift_max > limit) break;
+              any_clamped = clamped_here;
+              ++end;
+            }
+            const usize run_len = end - idx;
+            if (run_len < 2) {
+              ++idx;
+              continue;
+            }
+            usize min_pos = static_cast<usize>(-1);
+            for (usize e = idx; e < end; ++e) {
+              min_pos = std::min(min_pos, entries[e].load.pos);
+              for (const u32 dup : entries[e].dups)
+                if (const auto dp = pos_in_block.find(dup); dp != pos_in_block.end()) min_pos = std::min(min_pos, dp->second);
+            }
+            const RawLoad lead = entries[idx].load;
+            std::vector<u32> deps;
+            bool can_hoist = true;
+            if (lead.pos > min_pos) {
+              std::set<u32> seen_dep;
+              std::vector<V> work{lead.handle, lead.raw_addr};
+              while (!work.empty()) {
+                const V v = work.back();
+                work.pop_back();
+                if (v.kind != V::Inst) continue;
+                const auto op_pos = pos_in_block.find(v.index);
+                if (op_pos == pos_in_block.end()) continue;
+                if (op_pos->second < min_pos || !seen_dep.insert(v.index).second) continue;
+                if (class_of(fx, v.index) != Effect::Pure || at(m.insts_, v.index).op.kind == Op::Phi) {
+                  can_hoist = false;
+                  break;
+                }
+                deps.push_back(v.index);
+                for_each_operand(at(m.insts_, v.index).op, [&](V child) { work.push_back(child); });
+              }
+            }
+            if (!can_hoist) {
+              ++idx;
+              continue;
+            }
+            {
+              Op& lead_op = m.insts_.at(lead.inst).op;
+              if (lead_op.kind == Op::Call) lead_op.args.at(4) = mask_vals[run_len - 1];
+            }
+            if (lead.pos > min_pos) {
+              for (const u32 d : deps) place(d, min_pos);
+              place(lead.inst, min_pos);
+            }
+            for (usize e = idx; e < end; ++e) {
+              const u32 ch = static_cast<u32>(e - idx);
+              if (ch > 0) {
+                retarget(entries[e].load.inst, lead.inst, ch);
+                deleted.insert(entries[e].load.inst);
+              }
+              for (const u32 dup : entries[e].dups) {
+                retarget(dup, lead.inst, ch);
+                deleted.insert(dup);
+              }
+            }
+            block_changed = true;
+            any_changed = true;
+            idx = end;
+          }
+        }
+        seg_start = seg_end + 1;
+      }
+      if (block_changed) {
+        std::map<usize, std::vector<std::pair<usize, u32>>> buckets;
+        for (const auto& [inst_id, target_pos] : placed_before) {
+          if (deleted.contains(inst_id)) continue;
+          if (const auto orig = pos_in_block.find(inst_id); orig != pos_in_block.end())
+            buckets[target_pos].emplace_back(orig->second, inst_id);
+        }
+        for (auto& [target, list] : buckets) std::ranges::sort(list);
+        std::vector<u32> new_body;
+        new_body.reserve(body.size());
+        for (usize pos = 0; pos < body.size(); ++pos) {
+          if (const auto moved = buckets.find(pos); moved != buckets.end())
+            for (const auto& [orig, mid] : moved->second) new_body.push_back(mid);
+          const u32 inst_id = body[pos];
+          if (!deleted.contains(inst_id) && !placed_before.contains(inst_id)) new_body.push_back(inst_id);
+        }
+        m.blocks_[b].body = std::move(new_body);
+      }
+    }
+    return any_changed;
+  }
+
   // Runs the clean-up passes named in `passes`.
   // A mesh with a packed count and a contiguous prefix of emitting lanes
   // can omit both its degenerate tail and the initial zero-index writes.
@@ -2527,6 +2952,10 @@ struct Optimiser {
       // Discard unused writes before checking for observable sign bits.
       drop_dead();
       simplify_zero_pairs((passes & kOptScaled) != 0, (passes & kOptSaturate) != 0);
+    }
+    // Ours (larp #1509).
+    if ((passes & opt::kCoalesce) != 0 && coalesce_raw_loads()) {
+      if ((passes & (kFold | kReuse | kFacts | kLoads | kFixed)) != 0) merge(passes);
     }
     if ((passes & kDead) != 0) drop_dead();
     if ((passes & kOptReadSpans) && (passes & kDead) && read_spans()) drop_dead();
