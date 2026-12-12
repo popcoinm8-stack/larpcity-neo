@@ -328,7 +328,70 @@ V Lower::f16_narrow(V f) {
 // toward zero; NVIDIA's, AMD's and WARP's do). f32 denormals read as zero (they round
 // to a zero either way); an overflow is infinity to nearest, the largest half toward
 // zero; a NaN keeps the top of its payload, quieted (as RDNA2 converts).
+// Ours (larp #3825, LarpNeo-Fast2's 504bed88): f16_bits to nearest even, on every host, with no conversion
+// instruction (17 DXIL operations against the bit path's 42). `s = |f| + C` with `C = 2^(max(e, -14) + 13)` stays in
+// C's binade, where one f32 ULP is one f16 ULP at f's exponent (2^-24 in the f16 denormal range) and C is an even
+// multiple of it, so the fadd rounds |f| to the f16 grid, ties to even. Inside one binade the bits are affine in the
+// value, and so are the f16 bits: with `n` the biased exponent, at least 113, `half = bits(s) - bits(C) + (n - 113) *
+// 2^10`. The carry out of the binade is the next exponent, and |f| clamped to 65520 carries to infinity (the clamp
+// also takes infinity and NaN there). An f32 denormal that the fadd flushes reads as zero, which is its f16 result
+// too. The same bits as the bit path for all 2^32 inputs on the CPU (with and without FTZ) and on an RTX 5070 Ti.
+namespace {
+// `n * STEP + bits(s)` is `bits(s) - n * 2^23 + n * 2^10`.
+constexpr u32 kF16RneStep = 1024u - (u32{1} << 23);
+// `bits(C) - (n - 113) * 2^10 - n * (2^23 - 2^10)`.
+constexpr u32 kF16RneK = (u32{13} << 23) + (u32{113} << 10);
+}  // namespace
+
+V Lower::f16_bits_rne(V f) {
+  const usize c = cur_;
+  const auto k = [&](u32 v) { return s_.m.i32_const(v); };
+  const bitcode::Ty i32t = s_.t.i32;
+  const V x = as_int(f);
+  const V m = k(0x7FFF'FFFF);
+  const V a = s_.m.bin(c, Bin::And, x, m);
+  const V top = k(0x477F'F000);
+  const V ac = s_.op(c, "binary.i32", Attr::ReadNone, i32t, 40, {a, top});  // UMin
+  const V k23 = k(23);
+  V n = s_.m.bin(c, Bin::LShr, ac, k23);
+  const V lo = k(113);
+  n = s_.op(c, "binary.i32", Attr::ReadNone, i32t, 39, {n, lo});  // UMax
+  V cb = s_.m.bin(c, Bin::Shl, n, k23);
+  const V k13s = k(u32{13} << 23);
+  cb = s_.m.bin(c, Bin::Add, cb, k13s);
+  const V af = as_float(ac);
+  const V cf = as_float(cb);
+  // This add must stay a plain, flagless fadd: fast-math flags or a (a + C) - C fold would break the exact rounding.
+  V s = s_.m.bin(c, Bin::Add, af, cf);
+  s = as_int(s);
+  const V step = k(kF16RneStep);
+  V h = s_.m.bin(c, Bin::Mul, n, step);
+  h = s_.m.bin(c, Bin::Add, h, s);
+  // A NaN keeps the top of its payload, quieted: ((a >> 13) | 0x200) - 0x38000 is 0x7E00 | a[22:13]. Both arms carry
+  // +K, taken off with the sign below.
+  const V infinity = k(0x7F80'0000);
+  const V is_nan = s_.m.cmp(c, pred::kIugt, a, infinity);
+  const V k13 = k(13);
+  V p = s_.m.bin(c, Bin::LShr, a, k13);
+  const V quiet = k(0x200);
+  p = s_.m.bin(c, Bin::Or, p, quiet);
+  const V nk = k(kF16RneK - 0x38000u);
+  const V nan = s_.m.bin(c, Bin::Add, p, nk);
+  h = s_.m.select(c, is_nan, nan, h);
+  // The half is below 0x8000, so its sign is added.
+  const V k16 = k(16);
+  const V t = s_.m.bin(c, Bin::LShr, x, k16);
+  const V sm = k(0x8000);
+  V sign = s_.m.bin(c, Bin::And, t, sm);
+  const V mk = k(0u - kF16RneK);
+  sign = s_.m.bin(c, Bin::Add, sign, mk);
+  return s_.m.bin(c, Bin::Add, h, sign);
+}
+
 V Lower::f16_bits(V f, bool rtz) {
+  // Ours (larp #3825): to nearest even, the conversion-free form; the branches below stay for toward zero (and as the
+  // reference f16_bits_rne matches).
+  if (!rtz) return f16_bits_rne(f);
   const usize c = cur_;
   const V x = as_int(f);
   const auto k = [&](u32 v) { return s_.m.i32_const(v); };
@@ -435,35 +498,12 @@ V Lower::f16_bits(V f, bool rtz) {
   return s_.m.bin(c, Bin::Or, r, sign);
 }
 
-// `(a >> off[4:0]) & ((1 << width) - 1)`, sign-extended from the field's
-// top bit when `signed_`; widths from 32 on take every bit. A signed
-// field that runs past bit 31 extends from bit 31, as the hardware
-// does: the shift is arithmetic then.
-V Lower::bfe(V a, V off, V width, bool signed_) {
-  const usize c = cur_;
-  const V k31 = s_.m.i32_const(31);
-  const V k32 = s_.m.i32_const(32);
-  const V zero = s_.m.i32_const(0);
-  const V one = s_.m.i32_const(1);
-  const V ones = s_.m.i32_const(0xFFFF'FFFF);
-  off = s_.m.bin(c, Bin::And, off, k31);
-  const Bin shift = signed_ ? Bin::AShr : Bin::LShr;
-  const V shifted = s_.m.bin(c, shift, a, off);
-  const V full = s_.m.cmp(c, pred::kIuge, width, k32);
-  const V w = s_.m.bin(c, Bin::And, width, k31);
-  V mask = s_.m.bin(c, Bin::Shl, one, w);
-  mask = s_.m.bin(c, Bin::Sub, mask, one);
-  mask = s_.m.select(c, full, ones, mask);
-  const V r = s_.m.bin(c, Bin::And, shifted, mask);
-  if (!signed_) return r;
-  // Sign-extend a field narrower than 32 bits (none for width 0).
-  V left = s_.m.bin(c, Bin::Sub, k32, w);
-  left = s_.m.bin(c, Bin::And, left, k31);
-  V t = s_.m.bin(c, Bin::Shl, r, left);
-  t = s_.m.bin(c, Bin::AShr, t, left);
-  const V is0 = s_.m.cmp(c, pred::kEq, w, zero);
-  const V keep = s_.m.bin(c, Bin::Or, full, is0);
-  return s_.m.select(c, keep, r, t);
+// Ours (LarpNeo-Fast2's 00d144f1): native 1-op DXIL `Ibfe` (51) / `Ubfe` (52): extracts `width[4:0]` bits
+// starting at `off[4:0]` from `a`, sign-extended when `signed_` (0 when `width[4:0] == 0`; arithmetic/logical shift
+// by `off[4:0]` when `width[4:0] + off[4:0] >= 32`). Bit-exact with RDNA2 `v_bfe_u32/i32`.
+V Lower::bfe_op(V a, V off, V width, bool signed_) {
+  const u32 op = signed_ ? 51 : 52;
+  return s_.op(cur_, "tertiary.i32", Attr::ReadNone, s_.t.i32, op, {width, off, a});
 }
 
 // Whether an f32 value is NaN, tested in integer arithmetic so host
@@ -562,6 +602,8 @@ V Lower::legacy_mul(const ir::Inst& inst, V a, V b) {
   const usize c = cur_;
   if (same_fsrc(inst, 0, 1)) return s_.m.bin(c, Bin::Mul, a, a);
   const V m = s_.m.bin(c, Bin::Mul, a, b);
+  // Ours (larp #5136): asked for plain products (ieee_mul): no zero guard.
+  if (ieee_mul()) return m;
   const V zero = s_.m.f32_const(0);
   const V az = s_.m.cmp(c, pred::kOeq, a, zero);
   const V bz = s_.m.cmp(c, pred::kOeq, b, zero);

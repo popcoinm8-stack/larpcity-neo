@@ -5,7 +5,10 @@
 #include <atomic>
 #include <charconv>
 #include <cstdlib>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 
 #include "larp/core/platform.h"
 #include "larp/shader/emit/container.h"
@@ -341,6 +344,27 @@ u32 table_cbv_limit() {
   static const auto mode = env("LARP_ROOT_CBV");
   static const bool on = mode == "1" || mode == "fixed";
   return detail::table_cbv_limit.value_or(on ? resource::kTableCbvLimit : 0u);
+}
+
+namespace {
+thread_local std::optional<bool> t_test_ieee_mul;
+}  // namespace
+
+std::optional<bool> detail::set_test_ieee_mul(std::optional<bool> on) noexcept {
+  return std::exchange(t_test_ieee_mul, on);
+}
+
+bool ieee_mul() {
+  if (t_test_ieee_mul) return *t_test_ieee_mul;
+  static const bool on = [] {
+    const auto v = env("LARP_IEEE_MUL");
+    if (!v) return false;
+    std::string_view s = *v;
+    while (!s.empty() && (s.front() == ' ' || (s.front() >= '\t' && s.front() <= '\r'))) s.remove_prefix(1);
+    while (!s.empty() && (s.back() == ' ' || (s.back() >= '\t' && s.back() <= '\r'))) s.remove_suffix(1);
+    return s == "1" || (s.size() == 2 && (s[0] == 'o' || s[0] == 'O') && (s[1] == 'n' || s[1] == 'N'));
+  }();
+  return on;
 }
 
 u32 corner_index_mask() {

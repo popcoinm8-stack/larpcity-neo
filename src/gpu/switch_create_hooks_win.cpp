@@ -37,6 +37,9 @@ void adapter_found(void* adapter) {
                                 known ? desc.DeviceId : 0);
   const auto block = heaps::configure_block_size(known ? desc.VendorId : 0, known ? desc.DedicatedVideoMemory : 0);
   LARP_LOG(Info, "larp_gpu::host", "placed buffer heaps", log_arg("MiB", block >> 20));
+  // Ours (larp #5136).
+  if (shader::emit::ieee_mul())
+    LARP_LOG(Info, "gpu", "LARP_IEEE_MUL: legacy multiplies run as plain IEEE products (no zero guard)");
 }
 
 // host.rs windows_pipeline_identity: native driver blob compatibility for the adapter the device was made on.

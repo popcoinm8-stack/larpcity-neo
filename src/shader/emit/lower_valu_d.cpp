@@ -111,11 +111,11 @@ V Lower::integer(const ir::Inst& inst, std::string_view name) {
     return s_.m.bin(c, Bin::Mul, a, b);
   }
   if (name == "v_bfe_u32" || name == "v_bfe_i32") {
+    // Ours (00d144f1): the native Ubfe/Ibfe, which reads width[4:0] itself.
     const V a = s(0);
     const V off = s(1);
-    V w = s(2);
-    w = m31(w);
-    return bfe(a, off, w, name == "v_bfe_i32");
+    const V w = s(2);
+    return bfe_op(a, off, w, name == "v_bfe_i32");
   }
   if (name == "v_bfi_b32") {
     const V m = s(0);

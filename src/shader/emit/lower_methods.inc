@@ -56,7 +56,8 @@
   V half_arithmetic(std::string_view op, V a, V b, std::optional<V> acc);
   V f16_narrow(V f);  // 5046
   V f16_bits(V f, bool rtz);  // 5056
-  V bfe(V a, V off, V width, bool signed_);  // 5132
+  V f16_bits_rne(V f);  // ours (larp #3825)
+  V bfe_op(V a, V off, V width, bool signed_);  // ours (00d144f1)
   V is_nan_f32(V f);  // 5165
   V med3(V a, V b, V third);  // 5177
   V fract(V a, f32 threshold, f32 below_one);  // 5198
