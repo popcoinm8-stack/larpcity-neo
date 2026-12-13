@@ -106,6 +106,9 @@ These settings apply to the current development source. Change one setting at a 
 | `LARP_FRAME_INTERVALS=1` | Log title frame intervals, intervals between successful swap chain present returns and time spent creating NGX features. CPU timestamps do not measure display scanout. |
 | `LARP_NEO_EPOCH_WATCH=1` | Try the two-level map for tracking writes to memory pages. It can speed up dense synthetic workloads and use more memory for sparse writes. Check both time and memory use. |
 | `LARP_OPT_RECORD_PRIORITY=ab` | Compare command recording with and without a priority change in alternating windows. Neo restores the saved priorities of eligible workers between windows. Use [the performance report](tools/neo_perf_report.py) to compare complete pairs. |
+| `LARP_FG_BACKEND=streamline` | DLSS Frame Generation through NVIDIA Streamline instead of NGX. Neo's packages do not include Streamline: put NVIDIA's Streamline DLLs in `bin\streamline` or set `LARP_STREAMLINE_DIR`. Without them Neo logs a warning and keeps its own present. |
+| `LARP_VIGNETTE=off` | Leave out the title's screen vignette. |
+| `LARP_IEEE_MUL=1` | Run legacy shader multiplies as plain IEEE products without the zero guard. Changes shader translations, so the first start rebuilds the pipeline cache. Check lighting and particles for differences. |
 
 </details>
 
