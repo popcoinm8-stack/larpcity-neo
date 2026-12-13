@@ -28,8 +28,12 @@ namespace larp::gpu::perf_flags {
 [[nodiscard]] bool opt_release_held();
 // LARP_OPT_SKIP_UNTOUCHED_LISTS: skip submitting untouched title command lists.
 [[nodiscard]] bool opt_skip_untouched_lists();
-// One in-run measurement only. The persistent priority modes remain disabled.
+// The in-run measurement: `ab` alone, whatever record_priority_mode comes to accept.
 [[nodiscard]] bool record_priority_ab(std::optional<std::string_view> value) noexcept;
+// What a value of LARP_OPT_RECORD_PRIORITY asks for. Ours: On holds the raise for the whole run, as Neo's
+// Tests 1 to 6 and upstream #3751 had it; Ab is record_priority_ab's measurement; anything else is Off.
+enum class RecordPriority : u8 { Off, On, Ab };
+[[nodiscard]] RecordPriority record_priority_mode(std::optional<std::string_view> value) noexcept;
 // LARP_OPT_COPY_FEEDER: the fed heap's copies sent between submissions by a thread of their own.
 [[nodiscard]] bool opt_copy_feeder();
 // Opt-in (1 or on): signal the last copy list before CPU cleanup, and

@@ -2415,7 +2415,9 @@ void install() noexcept {
 RecordPriorityRun::RecordPriorityRun() {
   char value[64];
   const DWORD n = GetEnvironmentVariableA("LARP_OPT_RECORD_PRIORITY", value, sizeof value);
-  if (n == 0 || n >= sizeof value || !perf_flags::record_priority_ab(std::string_view(value, n))) return;
+  const auto mode = n == 0 || n >= sizeof value ? perf_flags::RecordPriority::Off
+                                                : perf_flags::record_priority_mode(std::string_view(value, n));
+  if (mode == perf_flags::RecordPriority::Off) return;
   // A worker that observed the pointer just before shutdown can arrive late.
   // Keep the stopped object for the process lifetime, with its handles closed.
   static auto* const timing = new (std::nothrow) detail::RecordTiming;
@@ -2423,8 +2425,14 @@ RecordPriorityRun::RecordPriorityRun() {
     LARP_LOG(Warn, "gpu", "recording threads: no memory for the priority measurement");
     return;
   }
+  // Ours: held before a worker can see the pointer, so no worker meets phase 0 first.
+  if (mode == perf_flags::RecordPriority::On) timing->hold();
   detail::RecordTiming* expected = nullptr;
   active_ = g_record_timing.compare_exchange_strong(expected, timing, std::memory_order_release);
+  if (active_ && mode == perf_flags::RecordPriority::On)
+    log_text(Level::Info, "larp_gpu::list",
+             "recording threads (LARP_OPT_RECORD_PRIORITY=1): each thread that records the title's lists is raised "
+             "to HIGHEST at its first recording and stays there for the run");
 }
 
 RecordPriorityRun::~RecordPriorityRun() {
@@ -2440,6 +2448,9 @@ void record_priority_line() {
   auto* const timing = g_record_timing.load(std::memory_order_acquire);
   if (!timing) return;
   RecordThreads threads;
+  if (const auto raised = timing->newly_held(threads))
+    log_text(Level::Info, "larp_gpu::list",
+             std::format("recording threads (LARP_OPT_RECORD_PRIORITY=1): {} raised to HIGHEST and running", *raised));
   const auto window = timing->advance(threads);
   if (window == detail::RecordWindow::RestoreFailed)
     LARP_LOG(Warn, "gpu", "recording threads: priority restoration failed, measurement stopped, retrying restoration");

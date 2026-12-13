@@ -58,6 +58,9 @@ class RecordTiming {
   bool stopped_ = false;
   bool eligible_ = false;
   bool invalid_ = false;
+  // Ours (LARP_OPT_RECORD_PRIORITY=1): one raised phase for the whole run, and the count last answered.
+  bool held_ = false;
+  usize said_ = 0;
 
   template <class Ops>
   void restore(Ops& ops) {
@@ -79,6 +82,31 @@ class RecordTiming {
   }
 
  public:
+  // Ours: the raise held from now until finish(), with no alternation. Phase 1 is a raised phase, so each
+  // worker below HIGHEST is raised at its first recording and keeps its restoration record until the exit.
+  void hold() {
+    const std::lock_guard guard(lock_);
+    if (stopped_) return;
+    held_ = true;
+    epoch_.store(1, std::memory_order_release);
+  }
+
+  // While held: the workers raised and still running, when that count differs from the last answer. A worker
+  // that has ended gives its handle back here, since no boundary restores it.
+  template <class Ops>
+  [[nodiscard]] std::optional<usize> newly_held(Ops& ops) {
+    const std::lock_guard guard(lock_);
+    if (!held_ || stopped_) return std::nullopt;
+    std::erase_if(saved_, [&](const Saved& saved) {
+      if (!ops.ended(saved.handle)) return false;
+      ops.close(saved.handle);
+      return true;
+    });
+    if (saved_.size() == said_) return std::nullopt;
+    said_ = saved_.size();
+    return said_;
+  }
+
   template <class Ops>
   void recording(Ops& ops, u64& observed) {
     const u64 seen = epoch_.load(std::memory_order_acquire);
@@ -116,6 +144,8 @@ class RecordTiming {
   template <class Ops>
   [[nodiscard]] RecordWindow advance(Ops& ops) {
     const std::lock_guard guard(lock_);
+    // Held: no boundary lowers a worker, and there is no window to name.
+    if (held_) return RecordWindow::None;
     restore(ops);
     if (!saved_.empty()) {
       // Stop assigning work a new priority. Keep the handles to retry at

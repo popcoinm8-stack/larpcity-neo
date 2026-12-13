@@ -98,6 +98,16 @@ bool record_priority_ab(std::optional<std::string_view> value) noexcept {
   return v.size() == 2 && (v[0] == 'a' || v[0] == 'A') && (v[1] == 'b' || v[1] == 'B');
 }
 
+RecordPriority record_priority_mode(std::optional<std::string_view> value) noexcept {
+  if (record_priority_ab(value)) return RecordPriority::Ab;
+  auto v = value.value_or("");
+  while (!v.empty() && blank(v.front())) v.remove_prefix(1);
+  while (!v.empty() && blank(v.back())) v.remove_suffix(1);
+  // `1` or `on` in any case, as Neo's Tests 1 to 6 took them. Nothing else: a typo stays off.
+  const bool on = v == "1" || (v.size() == 2 && (v[0] == 'o' || v[0] == 'O') && (v[1] == 'n' || v[1] == 'N'));
+  return on ? RecordPriority::On : RecordPriority::Off;
+}
+
 bool opt_copy_feeder() {
   static const bool on = read("LARP_OPT_COPY_FEEDER", "fed heap copies sent between submissions");
   return answer(Flag::OptCopyFeeder, on);

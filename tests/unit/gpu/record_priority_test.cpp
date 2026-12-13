@@ -92,6 +92,55 @@ TEST(gpu_record_timing_restores_idle_workers_at_the_boundary_and_on_exit) {
   CHECK(timing.advance(ops) == rt::RecordWindow::None && ops.values == before);
 }
 
+TEST(gpu_record_priority_mode_takes_1_on_and_ab_and_nothing_else) {
+  using gpu::perf_flags::record_priority_mode;
+  using gpu::perf_flags::RecordPriority;
+  CHECK(record_priority_mode(std::nullopt) == RecordPriority::Off);
+  for (auto value : {"", "off", "0", "2", "11", "true", "yes", "always", "onn", "abx", "o n"})
+    CHECK(record_priority_mode(value) == RecordPriority::Off);
+  for (auto value : {"1", "on", "ON", "On", " 1\r\n", "\ton "}) CHECK(record_priority_mode(value) == RecordPriority::On);
+  for (auto value : {"ab", "AB", " aB\r\n"}) CHECK(record_priority_mode(value) == RecordPriority::Ab);
+}
+
+TEST(gpu_record_timing_held_raises_each_worker_once_and_restores_only_on_exit) {
+  SimThreads ops;
+  rt::RecordTiming timing;
+  std::array<u64, 4> observed{};
+  const auto before = ops.values;
+  CHECK(!timing.newly_held(ops));
+  timing.hold();
+  CHECK(!timing.newly_held(ops));
+  for (int pass = 0; pass < 3; ++pass) {
+    for (usize i = 0; i < observed.size(); ++i) {
+      ops.worker = i;
+      timing.recording(ops, observed[i]);
+    }
+    // No boundary lowers a held worker or names a window; workers at HIGHEST or above are left alone.
+    CHECK(timing.advance(ops) == rt::RecordWindow::None);
+    CHECK(ops.queries == 4 && ops.changes == 2 && ops.open == 2);
+    CHECK(ops.values[0] == 2 && ops.values[1] == 2 && ops.values[2] == 2 && ops.values[3] == 15);
+    CHECK(timing.newly_held(ops) == (pass == 0 ? std::optional<usize>(2) : std::nullopt));
+  }
+  CHECK(timing.finish(ops));
+  CHECK(ops.values == before && ops.open == 0);
+  timing.hold();
+  u64 late = 0;
+  timing.recording(ops, late);
+  CHECK(ops.values == before && !timing.newly_held(ops));
+}
+
+TEST(gpu_record_timing_held_gives_back_an_ended_workers_handle) {
+  SimThreads ops;
+  rt::RecordTiming timing;
+  u64 observed = 0;
+  timing.hold();
+  timing.recording(ops, observed);
+  CHECK(timing.newly_held(ops) == std::optional<usize>(1) && ops.open == 1);
+  ops.exited = true;
+  CHECK(timing.newly_held(ops) == std::optional<usize>(0) && ops.open == 0);
+  CHECK(timing.finish(ops) && ops.changes == 1);
+}
+
 TEST(gpu_record_timing_failed_restore_stops_measurement_and_keeps_the_handle_to_retry) {
   SimThreads ops;
   rt::RecordTiming timing;
