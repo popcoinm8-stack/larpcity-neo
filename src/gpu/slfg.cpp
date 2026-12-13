@@ -309,8 +309,11 @@ void log_version(const Sl& sl, u32 feature, std::string_view name) {
 std::expected<void, std::string> load_and_init() {
   const auto dir_found = dir();
   if (!dir_found) {
-    return std::unexpected(
-        std::format("no {} found (LARP_STREAMLINE_DIR, <exe>\\streamline, <exe>\\dlss)", kInterposer));
+    // Neo's packages carry no Streamline (NVIDIA's licence), so a tester has to bring it: say where it goes.
+    return std::unexpected(std::format(
+        "no {} found (LARP_STREAMLINE_DIR, <exe>\\streamline, <exe>\\dlss); Neo's packages carry no Streamline: "
+        "put NVIDIA's Streamline DLLs in bin\\streamline or point LARP_STREAMLINE_DIR at them",
+        kInterposer));
   }
   const std::string& d = *dir_found;
   auto path = absolute(wpath::join(d, kInterposer));
