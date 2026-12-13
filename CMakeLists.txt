@@ -84,6 +84,9 @@ larp_library(larp_core
   src/core/crc32.cpp
   src/core/log.cpp
   src/core/perf_log.cpp
+  src/bench/stats.cpp
+  src/bench/tour.cpp
+  src/bench/report.cpp
   src/core/config.cpp
   src/core/i18n.cpp
   $<IF:$<PLATFORM_ID:Windows>,src/core/platform_win.cpp,src/core/platform_posix.cpp>)
@@ -530,6 +533,7 @@ larp_library(larp_hle
   src/hle/modules/gameinput/bound_keys.cpp
   $<$<PLATFORM_ID:Windows>:src/hle/mapmouse_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/hle/mousehook_win.cpp>
+  $<$<PLATFORM_ID:Windows>:src/hle/bench_win.cpp>
   src/hle/inputnames.cpp
   $<$<PLATFORM_ID:Windows>:src/hle/modules/media_win.cpp>
   src/hle/rainrange.cpp
@@ -674,6 +678,9 @@ if(LARP_TESTS)
     tests/unit/core/config_test.cpp
     tests/unit/core/flat_map_test.cpp
     tests/unit/core/hier_bitset_test.cpp
+    tests/unit/bench/stats_test.cpp
+    tests/unit/bench/tour_test.cpp
+    tests/unit/bench/report_test.cpp
     tests/unit/core/interval_map_test.cpp
     tests/unit/core/spsc_ring_test.cpp
     tests/unit/core/counters_test.cpp

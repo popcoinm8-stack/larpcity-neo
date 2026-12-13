@@ -34,6 +34,7 @@
 #include "larp/hle/gpu_hooks.h"
 #include "larp/hle/modules/d3d12x.h"
 #include "larp/hle/modules/xmem.h"
+#include "larp/hle/bench.h"
 #include "larp/hle/settings.h"
 
 namespace larp::gpu {
@@ -109,6 +110,7 @@ void every_report() {
 }
 void present() {
   perf::frame();
+  hle::bench::presented(hle::bench::Layer::Cpp);
   if (auto f = hle::registered_present()) f();
 }
 // lib.rs's mapped_pages: the runtime pushes each page; nothing listed when it cannot say now.

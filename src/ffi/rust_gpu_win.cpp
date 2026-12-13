@@ -18,6 +18,7 @@
 #include "larp/hle/gpu_hooks.h"
 #include "larp/hle/modules/d3d12x.h"
 #include "larp/hle/modules/xmem.h"
+#include "larp/hle/bench.h"
 #include "larp/hle/settings.h"
 #include "larp/loader/crash.h"
 
@@ -172,6 +173,7 @@ void every_report() {
 }
 void present() {
   perf::frame();
+  hle::bench::presented(hle::bench::Layer::Rust);
   if (auto f = hle::registered_present()) f();
 }
 

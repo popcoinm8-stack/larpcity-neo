@@ -74,6 +74,8 @@ The XMA decoder follows FFmpeg's `libavcodec/wmaprodec.c`, and its tables are co
 
 The GPU layer, the shader translator and what they need: https://github.com/larpcity/larp at commit `06c7b8573e2062678a3f8ee3e463ee9abffc2d48`. GPL-3.0-or-later. Its credits (CNF's original `larp`, VIctory by Marvisak and contributors, Darner and contributors, and the LarpCity contributors) are in its README.
 
+The in-game benchmark (`include/larp/bench/`, `src/bench/`, `src/hle/bench_win.cpp`) derives from PengVIn: https://radicle.network/nodes/iris.radicle.network/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b. GPL-3.0-or-later.
+
 ### D3D12 Memory Allocator (`third_party/larp/crates/larp-gpu/d3d12ma`)
 
 Vendored by LarpCity and compiled into its GPU layer. MIT, `Copyright (c) 2019-2026 Advanced Micro Devices, Inc. All rights reserved.` Full text: `LICENSE.txt` and `NOTICES.txt` in that folder.

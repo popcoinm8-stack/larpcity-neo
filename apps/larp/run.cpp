@@ -60,6 +60,7 @@
 #include "larp/hle/registry.h"
 #include "larp/hle/resolver.h"
 #include "larp/hle/runtime.h"
+#include "larp/hle/bench.h"
 #include "larp/hle/settings.h"
 #include "larp/loader/crash.h"
 #include "larp/loader/hooks.h"
@@ -519,6 +520,8 @@ int run(const RunArgs& args) {
     // larp-hle vehicle.rs's seat and weapon reads here: not ported).
     hle::mapmouse::install(base);
     hle::mousehook::install(base);
+    // The in-game benchmark (LARP_BENCHMARK): PengVIn's script hook and tour (hle/bench.h).
+    hle::bench::install(base, temp->parent_path());
     title_hooks::render_phases(hash, base);
     title_hooks::render_phases_create(hash, base);
     title_hooks::reflex(hash, base);
