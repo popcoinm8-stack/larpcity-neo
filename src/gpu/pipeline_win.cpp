@@ -77,9 +77,14 @@ bool of_builder(std::span<const std::shared_ptr<Shader>> shaders) {
   return programs && std::ranges::any_of(*programs, shader::spill::is_spilled);
 }
 
+// Whether the list of skipped hashes is known to be empty: the answer of every draw of an ordinary run.
+enum class SkipsAre : u8 { Unread, None, Some };
 struct Skips {
   std::mutex mu;
   std::optional<std::vector<std::string>> hashes;
+  // What `hashes` holds, written under `mu` with it. A draw reads this alone while it says None: the lock is one
+  // every recording thread would otherwise take and release at each draw.
+  std::atomic<SkipsAre> are{SkipsAre::Unread};
 };
 Skips& skips() {
   static Skips& s = *new Skips;
@@ -89,8 +94,10 @@ Skips& skips() {
 // The hash of the first of `shaders` that is skipped, if any.
 std::optional<std::string> skipped_shader(std::span<const std::shared_ptr<Shader>> shaders) {
   Skips& s = skips();
+  if (s.are.load(std::memory_order_acquire) == SkipsAre::None) return std::nullopt;
   std::lock_guard lock(s.mu);
   if (!s.hashes) s.hashes = detail::parse_skip_hashes(detail::env("LARP_SKIP_PIPELINES").value_or(std::string()));
+  s.are.store(s.hashes->empty() ? SkipsAre::None : SkipsAre::Some, std::memory_order_release);
   if (s.hashes->empty()) return std::nullopt;
   for (const auto& shader : shaders)
     if (std::ranges::find(*s.hashes, shader->hash) != s.hashes->end()) return shader->hash;
@@ -285,7 +292,9 @@ Hresult create_stream(This, const StreamDesc* desc, const Iid* iid, This* out) {
 void bound(This self) {
   if (self == nullptr) return;
   const Pipeline& p = pipeline_of(self);
-  if (const_cast<Pipeline&>(p).bound.exchange(true, std::memory_order_relaxed)) return;
+  // Asked at every SetPipelineState: only a pipeline's first bind writes to it.
+  auto& first = const_cast<Pipeline&>(p).bound;
+  if (first.load(std::memory_order_relaxed) || first.exchange(true, std::memory_order_relaxed)) return;
   const u64 current = frame::current();
   for (const auto& s : p.shaders)
     LARP_LOG(Trace, "gpu", "pipeline: first bind", log_arg("pipeline", static_cast<const void*>(self)),
@@ -452,6 +461,7 @@ void set_skip_hashes(std::vector<std::string> hashes) {
   Skips& s = skips();
   std::lock_guard lock(s.mu);
   s.hashes = std::move(hashes);
+  s.are.store(s.hashes->empty() ? SkipsAre::None : SkipsAre::Some, std::memory_order_release);
 }
 
 u64 alive() noexcept { return g_alive.load(std::memory_order_relaxed); }

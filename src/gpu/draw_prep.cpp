@@ -159,14 +159,14 @@ bool State::input_buffers(const HostList* list, u32 slots, bool indexed) {
       const usize slot = static_cast<usize>(std::countr_zero(mask));
       const VertexView v = vertex[slot];
       if (v.address == 0 || v.size == 0) continue;
-      const ShadowRef copy = memo.find(v.address, v.size, Asker::Vertex);
+      ShadowRef copy = memo.find(v.address, v.size, Asker::Vertex);
       if (!copy) {
         whole = false;
         continue;
       }
       shadow::Shadow::refresh(copy, as_list(list), v.address, v.size, kAsk);
       views[slot] = VertexView{copy->gpu(v.address), v.size, v.stride};
-      input_copies.push_back(InputCopy{false, copy, v.address, v.size});
+      input_copies.push_back(InputCopy{false, std::move(copy), v.address, v.size});
     }
     if (count > 0 && h.vertex_buffers != nullptr) h.vertex_buffers(list, std::span<const VertexView>(views.data(), count));
     if (whole) input_vertex = vertex_key;
@@ -175,12 +175,12 @@ bool State::input_buffers(const HostList* list, u32 slots, bool indexed) {
     input_index.reset();
     std::erase_if(input_copies, [](const InputCopy& c) { return c.index; });
     const IndexView v = index;
-    const ShadowRef copy = memo.find(v.address, v.size, Asker::Index);
+    ShadowRef copy = memo.find(v.address, v.size, Asker::Index);
     if (!copy) return false;
     shadow::Shadow::refresh(copy, as_list(list), v.address, v.size, kAsk);
     const IndexView view{copy->gpu(v.address), v.size, v.format};
     if (h.index_buffer != nullptr) h.index_buffer(list, view);
-    input_copies.push_back(InputCopy{true, copy, v.address, v.size});
+    input_copies.push_back(InputCopy{true, std::move(copy), v.address, v.size});
     input_index = index_key;
   }
   return true;

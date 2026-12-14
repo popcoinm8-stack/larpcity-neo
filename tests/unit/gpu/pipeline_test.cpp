@@ -516,6 +516,15 @@ TEST(gpu_pipeline_objects_through_the_device) {
   REQUIRE(shaders.size() == 1);
   CHECK(shaders[0]->stage == "compute" && shaders[0] == pl::shaders_of(b)[0] && shaders[0]->container().size() == c.size());
   CHECK(!pl::is_builder(a) && !pl::is_skipped(a));
+  // Whether a pipeline is skipped is asked at every draw, without the list's lock while the list is empty: the
+  // answer follows the list both ways.
+  pl::detail::set_skip_hashes({shaders[0]->hash});
+  CHECK(pl::is_skipped(a) && pl::is_skipped(b));
+  pl::detail::set_skip_hashes({});
+  CHECK(!pl::is_skipped(a));
+  pl::detail::set_skip_hashes({"0123456789abcdef"});
+  CHECK(!pl::is_skipped(a));
+  pl::detail::set_skip_hashes({});
   CHECK(pl::host_pipeline(a) == nullptr && pl::quad_pipeline(a) == nullptr);
   CHECK(shaders[0]->translation_failed());
   pl::bound(a);
