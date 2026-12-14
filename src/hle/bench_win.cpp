@@ -306,6 +306,17 @@ std::array<uptr, kNativeCount> g_handlers{};
 std::atomic<u32> g_last_frame{0};
 std::atomic<bool> g_busy{false};
 std::atomic<u32> g_ticks{0};
+// While the flight's camera is up, a tick at the first script call of each of the title's script updates (the
+// first after kUpdateGapNs without one), not at the first of each frame number. The frame number does not change
+// once for each script update: with it, where the card was the limit, the camera kept its place over about one
+// presented frame in seven and made twice its step in the next (RTX 5080, 3840x2160; a jitter, plainest under
+// frame generation). LARP_BENCHMARK_TICK=frame is the tick by the frame number, to compare.
+constexpr u64 kUpdateGapNs = 2'000'000;
+std::atomic<u64> g_last_call_ns{0};
+std::atomic<bool> g_update_pending{false};
+std::atomic<bool> g_by_update{true};
+std::atomic<u32> g_fly_ticks{0};
+std::atomic<u32> g_fly_same_frame{0};  // of them, at a frame number that already had its tick
 
 // The flight's camera (the script thread's), and the guard on the title's own stop of its rendering.
 std::atomic<uptr> g_guarded{0};        // the director whose stop is held back, or 0
@@ -408,6 +419,10 @@ class NativeWorld final : public lb::FlightWorld {
     reinterpret_cast<void (*)()>(base + kClearFocus)();
     LARP_LOG(Info, "bench", "benchmark: the script camera is gone", log_arg("held_stops", g_held.load()),
              log_arg("let_through", g_let_through.load()));
+    LARP_LOG(Info, "bench", "benchmark: the flight's ticks",
+             log_arg("by", g_by_update.load() ? "script update" : "frame number"),
+             log_arg("ticks", g_fly_ticks.exchange(0)),
+             log_arg("at_a_frame_number_already_ticked", g_fly_same_frame.exchange(0)));
     g_camera = -1;
     g_director = 0;
   }
@@ -544,6 +559,11 @@ void tick(uptr base, uptr thread, u32 frame) {
   }
   *current = thread;
   *id = thread_id;
+  if (g_guarded.load(std::memory_order_relaxed) != 0) {
+    g_fly_ticks.fetch_add(1, std::memory_order_relaxed);
+    if (frame == g_last_frame.load(std::memory_order_relaxed)) g_fly_same_frame.fetch_add(1, std::memory_order_relaxed);
+  }
+  g_update_pending.store(false, std::memory_order_relaxed);
   g_last_frame.store(frame, std::memory_order_relaxed);
   NativeWorld world;
   const lb::Phase before = g_flying ? g_flight->phase() : g_tour->phase();
@@ -607,7 +627,15 @@ void script_call_entered(callhook::Regs* r) {
   const uptr base = g_base.load(std::memory_order_acquire);
   if (base == 0) return;
   const u32 frame = rd<u32>(base + kFrameNumber);
-  if (frame == g_last_frame.load(std::memory_order_relaxed)) return;
+  const u64 now = now_ns();
+  if (now - g_last_call_ns.exchange(now, std::memory_order_relaxed) > kUpdateGapNs) {
+    g_update_pending.store(true, std::memory_order_relaxed);
+  }
+  const bool by_update = g_by_update.load(std::memory_order_relaxed) && g_guarded.load(std::memory_order_relaxed) != 0;
+  if (by_update ? !g_update_pending.load(std::memory_order_relaxed)
+                : frame == g_last_frame.load(std::memory_order_relaxed)) {
+    return;
+  }
   if (g_busy.exchange(true, std::memory_order_acquire)) return;
   const std::optional<lb::Phase> phase = g_flying ? std::optional(g_flight->phase())
                                            : g_tour ? std::optional(g_tour->phase()) : std::nullopt;
@@ -718,6 +746,9 @@ void install(uptr base, const Path& results) noexcept {
   for (usize i = 0; i < kNativeCount; ++i) g_handlers[i] = base + rvas[i];
   if (flying && !place_flight_hooks(base)) return;
   u32 spin_ms = lb::kSpinTurnMs;
+  if (const char* s = std::getenv("LARP_BENCHMARK_TICK")) {  // NOLINT(concurrency-mt-unsafe)
+    g_by_update.store(std::string_view(s) != "frame", std::memory_order_relaxed);
+  }
   if (const char* s = std::getenv("LARP_BENCHMARK_SPIN_MS")) {  // NOLINT(concurrency-mt-unsafe)
     const long v = std::strtol(s, nullptr, 10);
     if (v >= 1000 && v <= 120'000) spin_ms = static_cast<u32>(v);
