@@ -88,6 +88,7 @@ larp_library(larp_core
   src/core/perf_log.cpp
   src/bench/stats.cpp
   src/bench/tour.cpp
+  src/bench/flight.cpp
   src/bench/report.cpp
   src/core/config.cpp
   src/core/i18n.cpp
@@ -722,6 +723,7 @@ if(LARP_TESTS)
     tests/unit/core/hier_bitset_test.cpp
     tests/unit/bench/stats_test.cpp
     tests/unit/bench/tour_test.cpp
+    tests/unit/bench/flight_test.cpp
     tests/unit/bench/report_test.cpp
     tests/unit/core/interval_map_test.cpp
     tests/unit/core/spsc_ring_test.cpp

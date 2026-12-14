@@ -62,12 +62,14 @@ TEST(bench_report_json_has_the_fields) {
   info.layer = "cpp";
   info.started = "2026-12-13T04:00:00Z";
   info.route = "tour";
+  info.kind = "flight";
   info.build = "larp-neo test";
   info.settings = "resolution=2560x1440 \"quoted\"";
   const RunResult r = evaluate({steady("a", 0, 16'666'667, 200)});
   const std::string j = report_json(info, r);
   CHECK(j.find("\"schema\": \"larp-neo-bench-1\"") != std::string::npos);
   CHECK(j.find("\"layer\": \"cpp\"") != std::string::npos);
+  CHECK(j.find("\"route_kind\": \"flight\"") != std::string::npos);
   CHECK(j.find("\"complete\": true") != std::string::npos);
   CHECK(j.find("\\\"quoted\\\"") != std::string::npos);
   CHECK(j.find("\"name\": \"a\"") != std::string::npos);

@@ -50,6 +50,11 @@ struct Stop {
 // The built-in tour.
 [[nodiscard]] std::string_view builtin_tour() noexcept;
 
+// A finite f32 (a leading + is fine); empty when `s` is not one. Shared with the flight route (flight.h).
+[[nodiscard]] std::optional<f32> parse_number(std::string_view s);
+// The words of a line, split at spaces and tabs.
+[[nodiscard]] std::vector<std::string_view> split_words(std::string_view line);
+
 // joaat, the title's string hash (weather names).
 [[nodiscard]] u32 joaat(std::string_view text) noexcept;
 
@@ -84,7 +89,7 @@ struct Pan {
   [[nodiscard]] f32 heading() const noexcept;
 };
 
-enum class Phase : u8 { Ready, Wait, Place, Teleport, Load, Spin, Done, Lost };
+enum class Phase : u8 { Ready, Wait, Place, Teleport, Load, Spin, Done, Lost, Fly };
 [[nodiscard]] std::string_view phase_name(Phase p) noexcept;
 
 // What the machine tells the benchmark after a tick.

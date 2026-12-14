@@ -16,8 +16,14 @@ std::string_view trimmed(std::string_view s) {
   return s;
 }
 
+f32 distance_xy(std::array<f32, 3> a, std::array<f32, 3> b) {
+  return std::max(std::fabs(a[0] - b[0]), std::fabs(a[1] - b[1]));
+}
+
+}  // namespace
+
 // A finite f32.
-std::optional<f32> number(std::string_view s) {
+std::optional<f32> parse_number(std::string_view s) {
   s = trimmed(s);
   if (!s.empty() && s.front() == '+') s.remove_prefix(1);
   f32 v = 0;
@@ -26,7 +32,7 @@ std::optional<f32> number(std::string_view s) {
   return v;
 }
 
-std::vector<std::string_view> words(std::string_view line) {
+std::vector<std::string_view> split_words(std::string_view line) {
   std::vector<std::string_view> out;
   usize i = 0;
   while (i < line.size()) {
@@ -37,12 +43,6 @@ std::vector<std::string_view> words(std::string_view line) {
   }
   return out;
 }
-
-f32 distance_xy(std::array<f32, 3> a, std::array<f32, 3> b) {
-  return std::max(std::fabs(a[0] - b[0]), std::fabs(a[1] - b[1]));
-}
-
-}  // namespace
 
 // The built-in tour.
 std::string_view builtin_tour() noexcept {
@@ -71,18 +71,18 @@ std::vector<Stop> parse_route(std::string_view text, std::string* error) {
     std::string_view line = text.substr(0, nl);
     text = nl == std::string_view::npos ? std::string_view{} : text.substr(nl + 1);
     line = line.substr(0, line.find('#'));
-    const auto w = words(line);
+    const auto w = split_words(line);
     if (w.empty()) continue;
     if (w.size() < 4 || w.size() > 6) return fail(std::format("{} words; want name x y z [heading|- [dwell]]", w.size()));
     Stop s;
     s.name = std::string(w[0]);
     for (usize k = 0; k < 3; ++k) {
-      const auto v = number(w[1 + k]);
+      const auto v = parse_number(w[1 + k]);
       if (!v) return fail(std::format("`{}` is not a number", w[1 + k]));
       s.at[k] = *v;
     }
     if (w.size() >= 5 && trimmed(w[4]) != "-") {
-      const auto h = number(w[4]);
+      const auto h = parse_number(w[4]);
       if (!h) return fail(std::format("heading `{}` is not a number", w[4]));
       s.heading = *h;
     }
@@ -150,6 +150,7 @@ std::string_view phase_name(Phase p) noexcept {
     case Phase::Spin: return "spin";
     case Phase::Done: return "done";
     case Phase::Lost: return "lost";
+    case Phase::Fly: return "fly";
   }
   return "?";
 }

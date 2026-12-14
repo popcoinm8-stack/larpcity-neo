@@ -103,6 +103,7 @@ std::string report_json(const RunInfo& info, const RunResult& result) {
   out += std::format("  \"layer\": {},\n", escaped(info.layer));
   out += std::format("  \"started\": {},\n", escaped(info.started));
   out += std::format("  \"route\": {},\n", escaped(info.route));
+  out += std::format("  \"route_kind\": {},\n", escaped(info.kind));
   out += std::format("  \"build\": {},\n", escaped(info.build));
   out += std::format("  \"settings\": {},\n", escaped(info.settings));
   out += std::format("  \"complete\": {},\n", info.lost ? "false" : "true");

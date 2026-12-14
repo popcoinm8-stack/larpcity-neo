@@ -22,6 +22,7 @@ struct RunInfo {
   std::string layer;    // the GPU layer: "cpp" or "rust"
   std::string started;  // UTC, ISO 8601
   std::string route;    // "tour" or the route file
+  std::string kind;     // "tour" (stops, one turn each) or "flight" (areas, a camera flown along the streets)
   std::string build;    // larp.exe's build line
   std::string settings; // the run's settings line, as the log has it
   std::optional<std::string> lost;  // why the route ended early, if it did
