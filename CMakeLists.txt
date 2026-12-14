@@ -912,6 +912,7 @@ if(LARP_TESTS)
   # larp-gpu: the frame-presentation modules.
   target_sources(larp_unit PRIVATE tests/unit/gpu/mfg_test.cpp
     tests/unit/gpu/framewaits_test.cpp tests/unit/gpu/planes_test.cpp
+    tests/unit/gpu/submitzones_test.cpp
     tests/unit/gpu/overlay_test.cpp
     tests/unit/gpu/reflex_test.cpp
     tests/unit/gpu/ffx_test.cpp

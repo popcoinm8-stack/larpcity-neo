@@ -26,6 +26,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -92,6 +93,14 @@ void reached(uptr fence, u64 value);
 // image; 0: below the image), which `sleep` performs.
 void title_sleep(uptr at, u32 ms, void (*sleep)(u32 ms));
 
+// The title's Sleep calls are counted by place with the card's times off too
+// (the perf log, LARP_PERF_LOG): two clock reads and three sums a call, which
+// are nothing beside the sleep, and none of the card's timestamps.
+void count_sleeps(bool on) noexcept;
+// Their line, per frame over `frames`, where report() does not write it (the
+// card's times off): nothing without count_sleeps, or with the card's times on.
+void report_sleeps(f64 frames);
+
 // The lines of what was summed since the last, per frame over `frames`.
 void report(f64 frames);
 
@@ -114,7 +123,9 @@ using PlaceSums = std::array<u64, 4>;
 // The line about the title's Sleep calls (none: no place has a call).
 // `places`: the key of each (0: further places; else the address plus one)
 // and its sums.
-[[nodiscard]] std::optional<std::string> sleeps_line(std::vector<std::pair<uptr, PlaceSums>> places, f64 frames);
+// `by`: the switch that asked for the count.
+[[nodiscard]] std::optional<std::string> sleeps_line(std::vector<std::pair<uptr, PlaceSums>> places, f64 frames,
+                                                     std::string_view by = "LARP_CARD_TIMES");
 
 // `counts` by the millisecond as text, as far as the last that has one.
 [[nodiscard]] std::string by_ms(std::span<const u64> counts, int decimals, f64 frames);

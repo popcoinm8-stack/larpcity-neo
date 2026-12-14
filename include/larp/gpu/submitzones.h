@@ -9,8 +9,15 @@
 // inside a stage is a zone inside the stage's, its own stages end with it,
 // and the stage goes on after it: zones end in the order they began.
 // A reader of the trace finds the frames by "the title's present".
+//
+// The same hooks sum the time by place for the perf log (times; LARP_PERF_LOG,
+// nothing otherwise, in every build): where the submitting thread's time
+// goes, stage by stage, without a profiler.
 #pragma once
 
+#include <array>
+#include <optional>
+#include <string>
 #include <utility>
 
 #include "larp/core/base.h"
@@ -72,12 +79,18 @@ inline constexpr bool kOn = false;
 class Zone {
  public:
   Zone() noexcept = default;  // Zone::off()
-  Zone(Zone&& other) noexcept : open_(std::exchange(other.open_, false)), id_(other.id_) {}
+  Zone(Zone&& other) noexcept
+      : open_(std::exchange(other.open_, false)),
+        id_(other.id_),
+        kind_(other.kind_),
+        since_(std::exchange(other.since_, 0)) {}
   Zone& operator=(Zone&& other) noexcept {
     if (this != &other) {
       end();
       open_ = std::exchange(other.open_, false);
       id_ = other.id_;
+      kind_ = other.kind_;
+      since_ = std::exchange(other.since_, 0);
     }
     return *this;
   }
@@ -87,9 +100,13 @@ class Zone {
   [[nodiscard]] bool open() const noexcept { return open_; }
 
  private:
+  friend Zone within(Kind kind);
   void end() noexcept;
   bool open_ = false;
   u32 id_ = 0;
+  // The perf log's time of a wait or host call (times): its kind, and since when in thread::ticks (0: not timed).
+  Kind kind_ = Kind::Host;
+  u64 since_ = 0;
 };
 
 // A place's zone and the stage it interrupts, until the guard goes.
@@ -97,16 +114,27 @@ class [[nodiscard]] Opened {
  public:
   Opened() noexcept = default;
   Opened(Opened&& other) noexcept
-      : live_(std::exchange(other.live_, false)), zone_(std::move(other.zone_)), outer_(std::move(other.outer_)) {}
+      : live_(std::exchange(other.live_, false)),
+        zone_(std::move(other.zone_)),
+        outer_(std::move(other.outer_)),
+        timed_(std::exchange(other.timed_, false)),
+        outer_in_(other.outer_in_),
+        outer_at_(other.outer_at_) {}
   Opened& operator=(Opened&&) = delete;
   ~Opened();
 
  private:
   friend Opened enter(Place place);
   friend Opened submission();
+  void time_begin(Place place) noexcept;
+  void time_end() noexcept;
   bool live_ = false;
   Zone zone_;
   Zone outer_;
+  // The perf log's time by place (times): whether this guard began one, and the place it interrupted, if any.
+  bool timed_ = false;
+  bool outer_in_ = false;
+  Place outer_at_ = Place::Lock;
 };
 
 // In `place` until the guard goes.
@@ -123,5 +151,31 @@ decltype(auto) host(F&& f) {
   const Zone host_zone = within(Kind::Host);
   return std::forward<F>(f)();
 }
+
+// The time by place for the perf log. A thread's time is its place's from the place's begin (enter, submission, to)
+// until the next stage, a place entered inside it, or its end; a place entered inside another interrupts it, so no
+// time is counted twice. The waits and host calls (within) are summed apart: they lie inside the places' time.
+// Off (the default), a hook is one load and a branch; on, it reads the clock once and adds to a sum.
+namespace times {
+
+inline constexpr usize kPlaces = static_cast<usize>(Place::FrameWait) + 1;
+inline constexpr usize kKinds = static_cast<usize>(Kind::Host) + 1;
+
+void set_on(bool on) noexcept;
+[[nodiscard]] bool on() noexcept;
+
+// What was summed since the last take, in thread::ticks, and how often each place began and each kind was made.
+struct Sums {
+  std::array<u64, kPlaces> place_ticks{};
+  std::array<u64, kPlaces> place_begun{};
+  std::array<u64, kKinds> kind_ticks{};
+  std::array<u64, kKinds> kind_made{};
+};
+[[nodiscard]] Sums take() noexcept;
+
+// The line of `sums` per frame over `frames`, `ns_per_tick` nanoseconds a tick (none: nothing was summed).
+[[nodiscard]] std::optional<std::string> line(const Sums& sums, f64 frames, f64 ns_per_tick);
+
+}  // namespace times
 
 }  // namespace larp::gpu::submitzones

@@ -35,6 +35,9 @@ bool times() {
   return f != nullptr && f();
 }
 
+// Whether the title's Sleep calls are counted with the card's times off (count_sleeps).
+std::atomic<bool> g_count_sleeps{false};
+
 // Draws and dispatches recorded, and ExecuteCommandLists begun, in each
 // millisecond after the title's present.
 std::array<std::array<std::atomic<u64>, kSlices>, 2> g_after_present{};
@@ -123,14 +126,14 @@ u64 micros(Clock::duration d) {
   return static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(d).count());
 }
 
-void sleeps(f64 frames) {
+void sleeps(f64 frames, std::string_view by) {
   std::vector<std::pair<uptr, detail::PlaceSums>> places;
   for (Place& p : g_sleeps) {
     detail::PlaceSums sums{};
     for (usize i = 0; i < 4; ++i) sums[i] = p.sums[i].exchange(0, kRelaxed);
     if (sums[0] > 0) places.emplace_back(p.at.load(kRelaxed), sums);
   }
-  if (const auto line = detail::sleeps_line(std::move(places), frames)) log_text(Level::Info, kModule, *line);
+  if (const auto line = detail::sleeps_line(std::move(places), frames, by)) log_text(Level::Info, kModule, *line);
 }
 
 bool queue_begin(queue::Call what) { return begin(static_cast<Call>(static_cast<u32>(what))); }
@@ -207,8 +210,15 @@ void reached(uptr fence, u64 value) {
   });
 }
 
+void count_sleeps(bool on) noexcept { g_count_sleeps.store(on, kRelaxed); }
+
+void report_sleeps(f64 frames) {
+  if (!g_count_sleeps.load(kRelaxed) || times() || !(frames > 0)) return;
+  sleeps(frames, "LARP_PERF_LOG");
+}
+
 void title_sleep(uptr at, u32 ms, void (*sleep)(u32 ms)) {
-  if (!times()) {
+  if (!g_count_sleeps.load(kRelaxed) && !times()) {
     sleep(ms);
     return;
   }
@@ -228,7 +238,7 @@ void title_sleep(uptr at, u32 ms, void (*sleep)(u32 ms)) {
 }
 
 void report(f64 frames) {
-  sleeps(frames);
+  sleeps(frames, "LARP_CARD_TIMES");
   std::array<u64, kSlices> draws{};
   std::array<u64, kSlices> executes{};
   for (usize i = 0; i < kSlices; ++i) draws[i] = g_after_present[0][i].exchange(0, kRelaxed);
@@ -268,7 +278,8 @@ void install() noexcept {
 
 namespace detail {
 
-std::optional<std::string> sleeps_line(std::vector<std::pair<uptr, PlaceSums>> places, f64 frames) {
+std::optional<std::string> sleeps_line(std::vector<std::pair<uptr, PlaceSums>> places, f64 frames,
+                                       std::string_view by) {
   if (places.empty()) return std::nullopt;
   std::ranges::stable_sort(places, [](const auto& a, const auto& b) {
     return a.second[1] + a.second[2] > b.second[1] + b.second[2];
@@ -287,9 +298,9 @@ std::optional<std::string> sleeps_line(std::vector<std::pair<uptr, PlaceSums>> p
                          sums[3], static_cast<f64>(sums[0]) / frames, ms(sums[1]), ms(sums[2]));
   }
   return std::format(
-      "the title's own Sleep calls (LARP_CARD_TIMES), per frame over {:.0f} frames, by the place in the title's image "
+      "the title's own Sleep calls ({}), per frame over {:.0f} frames, by the place in the title's image "
       "that called (the return address; the heaviest of {} places, {:.2f} ms in all of them, threads added up): {}",
-      frames, places.size(), ms(all), named);
+      by, frames, places.size(), ms(all), named);
 }
 
 std::string by_ms(std::span<const u64> counts, int decimals, f64 frames) {
@@ -361,6 +372,7 @@ void reset() {
   }
   t_inside = false;
   t_last_sleep = {};
+  g_count_sleeps.store(false, kRelaxed);
 }
 
 std::array<std::array<u64, 3>, kCalls> calls() noexcept {

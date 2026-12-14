@@ -2,11 +2,13 @@
 // callbacks it is told through, as src/ffi/rust_gpu_win.cpp does for the Rust layer.
 #include "larp/gpu/switch_entry.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <cwchar>
 #include <expected>
+#include <format>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -14,10 +16,14 @@
 
 #include <windows.h>
 
+#include "larp/core/log.h"
 #include "larp/core/perf_log.h"
+#include "larp/core/platform.h"
 #include "larp/gpu/cardmem.h"
+#include "larp/gpu/descriptor_stage.h"
 #include "larp/gpu/device.h"
 #include "larp/gpu/dxgi.h"
+#include "larp/gpu/framewaits.h"
 #include "larp/gpu/host_report.h"
 #include "larp/gpu/host_window.h"
 #include "larp/gpu/object.h"
@@ -30,6 +36,7 @@
 #include "larp/gpu/shader_cache.h"
 #include "larp/gpu/shader_replace.h"
 #include "larp/gpu/stall.h"
+#include "larp/gpu/submitzones.h"
 #include "larp/gpu/switch_on.h"
 #include "larp/hle/gpu_hooks.h"
 #include "larp/hle/modules/d3d12x.h"
@@ -103,12 +110,36 @@ bool presenter_message(void* hwnd, u32 message, usize wparam, iptr lparam) {
     SetWindowTextW(static_cast<HWND>(hwnd), g_window_title.c_str());
   return hle::window_input(hwnd, message, wparam, lparam).has_value();
 }
+// The presents since the last report, and the staged views' change count then: for the perf log's lines.
+std::atomic<u64> g_report_presents{0};
+std::atomic<u64> g_report_seq{0};
+
+// The perf log's lines of the layer (LARP_PERF_LOG): where the submit path's time went by place, the title's own
+// Sleep calls by place, and how often a change made the recording threads look their buffers up again.
+void perf_lines() {
+  const u64 presents = g_report_presents.exchange(0, std::memory_order_relaxed);
+  const u64 seq = descriptor::stage::seq();
+  const u64 seq_before = g_report_seq.exchange(seq, std::memory_order_relaxed);
+  if (presents == 0) return;
+  const f64 frames = static_cast<f64>(presents);
+  if (const auto line = submitzones::times::line(submitzones::times::take(), frames, thread::ticks_to_ns(1)))
+    log_text(Level::Info, "larp_gpu::submitzones", *line);
+  framewaits::report_sleeps(frames);
+  log_text(Level::Info, "larp_gpu::descriptor",
+           std::format("buffer and texture changes (LARP_PERF_LOG), over {:.0f} frames: {:.1f} a frame (each buffer made "
+                       "or let go and each texture event counts one; after one, every recording list looks its vertex, "
+                       "index and constant buffers up again at its next draw)",
+                       frames, static_cast<f64>(seq - std::min(seq, seq_before)) / frames));
+}
+
 void every_report() {
   perf::report();
+  if (perf::on()) perf_lines();
   if (auto f = hle::registered_every_report()) f();
 }
 void present() {
   perf::frame();
+  if (perf::on()) g_report_presents.fetch_add(1, std::memory_order_relaxed);
   if (auto f = hle::registered_present()) f();
 }
 // lib.rs's mapped_pages: the runtime pushes each page; nothing listed when it cannot say now.
@@ -160,6 +191,10 @@ hle::d3d12x::GpuEntry cpp_gpu_entry() {
 const char* install_cpp_gpu() {
   std::call_once(g_once, [] {
     perf::start();
+    if (perf::on()) {
+      submitzones::times::set_on(true);
+      framewaits::count_sleeps(true);
+    }
     switch_on();
     hle::d3d12x::set_gpu_entry(cpp_gpu_entry());
     (void)host::on_presenter_message(&presenter_message);

@@ -147,6 +147,36 @@ TEST(gpu_framewaits_title_sleeps_by_place) {
   use_hooks(false);
 }
 
+// The perf log's count of the title's Sleep calls: by place with the card's times off, and nothing else summed.
+TEST(gpu_framewaits_title_sleeps_are_counted_for_the_perf_log) {
+  use_hooks(false);
+  fw::count_sleeps(true);
+  g_slept_ms = 0;
+  for (int i = 0; i < 2; ++i) fw::title_sleep(0x4000, 1, &sleep_stub);
+  CHECK(g_slept_ms == 2);
+  fw::happened(fw::Then::Draw);
+  CHECK(!fw::begin(fw::Call::Present));
+  const auto places = fw::detail::place_sums();
+  REQUIRE(places.size() == 1);
+  CHECK(places[0].first == 0x4001 && places[0].second[0] == 2 && places[0].second[3] == 1);
+  CHECK(fw::detail::happened_total(fw::Then::Draw) == 0);
+  // The line names the switch that asked.
+  const auto line = fw::detail::sleeps_line(places, 2.0, "LARP_PERF_LOG");
+  REQUIRE(line.has_value());
+  CHECK(line->find("(LARP_PERF_LOG)") != std::string::npos && line->find("+0x4000 Sleep(1) 1.0 calls") != std::string::npos);
+  // Its report takes the sums; with the card's times on the card's report is the one that does.
+  fw::report_sleeps(2.0);
+  CHECK(fw::detail::place_sums().empty());
+  fw::title_sleep(0x4000, 1, &sleep_stub);
+  g_times = true;
+  fw::report_sleeps(1.0);
+  CHECK(fw::detail::place_sums().size() == 1);
+  // Off again: the sleep is made and nothing is counted.
+  use_hooks(false);
+  fw::title_sleep(0x4000, 1, &sleep_stub);
+  CHECK(fw::detail::place_sums().empty());
+}
+
 TEST(gpu_framewaits_lines) {
   CHECK(!fw::detail::sleeps_line({}, 60.0));
   const auto sleeps = fw::detail::sleeps_line(

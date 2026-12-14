@@ -5,6 +5,11 @@
 // CPU use and its busiest threads', and the DirectStorage requests' time in the queue and in the workers
 // (median and 99th percentile).
 //
+// The GPU layer writes lines of its own under the same switch, each at the same interval (switch_entry_win.cpp):
+// the submit path's time by place (submitzones.h, times), the title's own Sleep calls by the place that made them
+// (framewaits.h, count_sleeps), and how many buffer and texture changes a frame made the recording lists look
+// their buffers up again.
+//
 // Cost while off: each hook is one relaxed load of a bool and a branch that is not taken; no clock is
 // read, nothing is stored. While on: a present reads the clock once and adds to a histogram; a request
 // reads it three times; the report walks the process's threads once per interval.
