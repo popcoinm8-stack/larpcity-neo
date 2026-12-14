@@ -32,6 +32,8 @@ LookupHooks g_hooks;
 std::atomic<u64> g_null_asks{0};
 std::array<std::atomic<u64>, 2> g_let_go{};
 std::array<std::atomic<u64>, 5> g_owned_uploads{};
+// Count winning publications only. Cache hits and abandoned candidates do no accounting.
+std::atomic<u64> g_upload_placed{}, g_upload_padded{}, g_upload_fallback{};
 
 constexpr u64 lines64(u64 len) noexcept { return (len + 0xffff) & ~u64{0xffff}; }
 
@@ -141,8 +143,8 @@ ShadowRef owned_copy(u64 start, u64 len, bool window) {
   // The heap's reference pool_buffer and slab_place hand out, let go once
   // the buffer placed in it holds the heap (or was not made), as the Rust's
   // `heap` is dropped at the end of its closure.
-  const auto let_go = [&h](void*& heap) {
-    if (heap != nullptr && h.heap_release) h.heap_release(heap);
+  const auto let_go = [](void*& heap) {
+    if (heap != nullptr && g_hooks.heap_release) g_hooks.heap_release(heap);
     heap = nullptr;
   };
   HostRef buffer;
@@ -213,12 +215,19 @@ ShadowRef fed_copy(u64 start, u64 len) {
   return s;
 }
 
-// The copy of a buffer object in its class.
-ShadowRef uploaded_copy(const bufobj::ObjectRef& object) {
+// An uploaded object writes exactly len bytes. Only a complete write can
+// safely reuse a piece of a card heap, since the driver need not zero it.
+// Passing no placement result requests a zeroed fallback after a failed upload.
+ShadowRef uploaded_copy(const bufobj::ObjectRef& object, bool* placed = nullptr) {
   const u64 start = object->start, len = object->len;
   const u64 size = lines64(len);
   if (!g_hooks.uav_buffer) return nullptr;
-  HostRef buffer = g_hooks.uav_buffer(size);
+  HostRef buffer;
+  if (placed && len != 0 && len == size && g_hooks.card_heap_buffer) {
+    buffer = g_hooks.card_heap_buffer(size);
+    *placed = buffer != nullptr;
+  }
+  if (!buffer) buffer = g_hooks.uav_buffer(size);
   if (!buffer) return nullptr;
   name(buffer, std::format("buffer object {}+{}, uploaded", hex(start), hex(len)));
   const u64 gpu = gpu_of(buffer);
@@ -437,9 +446,10 @@ ShadowRef lookup(u64 address, u64 len, u64 end) {
     }
     const u64 bytes = seen.end - key.first;
     ShadowRef copy;
+    bool placed_upload = false;
     switch (plan) {
       case Plan::Uploaded:
-        copy = uploaded_copy(seen.object);
+        copy = uploaded_copy(seen.object, &placed_upload);
         break;
       case Plan::Owned:
         copy = owned_copy(key.first, bytes, false);
@@ -453,6 +463,10 @@ ShadowRef lookup(u64 address, u64 len, u64 end) {
         break;
     }
     if (!copy) return nullptr;
+    // A reader can dirty the new copy as soon as the table lock is released.
+    // Join before publication, outside the table lock. A losing copy leaves
+    // a weak reference that the next card sweep prunes.
+    if (copy->card) card_joined(copy);
     bool no_memory = false;
     for (;;) {
       auto table = detail::buffers_mut();
@@ -485,7 +499,17 @@ ShadowRef lookup(u64 address, u64 len, u64 end) {
           table.guard.unlock();
           upload.reset();
           upload = want.make();
-          if (!upload) no_memory = true;
+          if (!upload) {
+            no_memory = true;
+            // Still unpublished. Drop the unfilled piece before asking for
+            // zeroed storage, then recheck the table as for any other retry.
+            if (placed_upload) {
+              copy.reset();
+              placed_upload = false;
+              copy = uploaded_copy(seen.object);
+              if (!copy) return nullptr;
+            }
+          }
           continue;
         }
         g_owned_waiting.store(true, std::memory_order_release);
@@ -502,13 +526,17 @@ ShadowRef lookup(u64 address, u64 len, u64 end) {
       if (old) stage_changed(key.first, entry->end);
       entry->shadow = copy;
       table.guard.unlock();
+      if (copy->uploaded && g_hooks.card_heap_buffer) {
+        auto& storage = placed_upload ? g_upload_placed
+                                     : (copy->len == lines64(copy->len) ? g_upload_fallback : g_upload_padded);
+        storage.fetch_add(1, kRelaxed);
+      }
       if (sends) {
         owned_upload_held(std::move(sends->first), std::move(sends->second), copy, Upload::First);
       } else if (first) {
         no_upload(*copy);
       }
       if (old && g_hooks.retire) g_hooks.retire(std::move(old));
-      if (copy->card) card_joined(copy);
       note_small(*copy);
       return copy;
     }
@@ -627,6 +655,10 @@ void memory_line() {
   const u64 now = g_hooks.now_ms ? g_hooks.now_ms() : 0;
   u64 next = next_at.load(kRelaxed);
   if (now < next || !next_at.compare_exchange_strong(next, now + kEveryMs, kRelaxed, kRelaxed)) return;
+  detail::memory_line_now();
+}
+
+void detail::memory_line_now() {
   std::array<u64, 6> windows;
   {
     std::lock_guard guard(g_loose_lock);
@@ -645,13 +677,25 @@ void memory_line() {
   if (!g_hooks.say) return;
   auto& c = counters();
   // Asked in the Rust's order (a call's arguments are evaluated in no set order).
-  const u64 resident = g_hooks.private_resident ? g_hooks.private_resident() : 0;
+  u64 committed = 0;
+  const u64 resident = g_hooks.private_resident ? g_hooks.private_resident(&committed) : 0;
   const u64 placed = g_hooks.placed_textures ? g_hooks.placed_textures() : 0;
-  g_hooks.say(std::format(
-      "memory: process {} MB private and resident; host copies of title memory {} alive {} MB; placed textures kept "
+  const auto working_set = resident ? std::format("{} MB private and resident", resident >> 20)
+                                    : "private working set unavailable";
+  auto line = std::format(
+      "memory: process {}; host copies of title memory {} alive {} MB; placed textures kept "
       "{}; snapshot buffers kept {} MB; submissions started and not finished {}; objects waiting for one to finish {}",
-      resident >> 20, c.live[0].load(kRelaxed), c.live[1].load(kRelaxed) >> 20, placed, kept >> 20,
-      started > finished ? started - finished : 0, waiting));
+      working_set, c.live[0].load(kRelaxed), c.live[1].load(kRelaxed) >> 20, placed, kept >> 20,
+      started > finished ? started - finished : 0, waiting);
+  if (committed != 0) line += std::format("; process private commit {} MB", committed >> 20);
+  g_hooks.say(line);
+  const auto on_heap = g_upload_placed.load(kRelaxed);
+  const auto padded = g_upload_padded.load(kRelaxed);
+  const auto fallback = g_upload_fallback.load(kRelaxed);
+  if (on_heap || padded || fallback) {
+    g_hooks.say(std::format("  uploaded buffer copies since startup, placed {}, padded {}, fallback {}",
+                            on_heap, padded, fallback));
+  }
   g_hooks.say(std::format(
       "  windows of title memory outside buffers {} alive {} MB ({} MB mapped in the card's memory), {} of them {} MB "
       "held beside their table, {} of them {} MB shown by a view slot, {} let go so far {} MB",
@@ -811,6 +855,9 @@ void lookup_reset() {
   g_null_asks.store(0);
   for (auto& c : g_let_go) c.store(0);
   for (auto& c : g_owned_uploads) c.store(0);
+  g_upload_placed.store(0);
+  g_upload_padded.store(0);
+  g_upload_fallback.store(0);
   g_hooks = {};
 }
 }  // namespace detail

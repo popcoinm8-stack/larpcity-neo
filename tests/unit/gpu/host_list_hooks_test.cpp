@@ -95,6 +95,39 @@ TEST(gpu_host_list_fill_list_hooks) {
     l.host_list_pix_end_event(&list);  // none open: nothing recorded
     CK(list.pix_depth() == 0);
   }
+  {
+    ls::HostList list;
+    list.list = reinterpret_cast<ID3D12GraphicsCommandList*>(usize{0x10});
+    const auto& installed = ls::list_hooks_view();
+    CK(installed.host_list_commands == ls::direct_host_commands);
+    CK(ls::host_commands(&list) == list.list);
+    CK(ls::host_commands(nullptr) == nullptr);
+    auto custom = installed;
+    custom.host_list_commands = [](const ls::HostList*) {
+      return reinterpret_cast<ID3D12GraphicsCommandList*>(usize{0x20});
+    };
+    ls::set_list_hooks(custom);
+    CK(ls::host_commands(&list) == custom.host_list_commands(&list));
+    CK(ls::host_commands(nullptr) == custom.host_list_commands(nullptr));
+    CK(installed.host_list_commands(&list) == list.list);
+    ls::set_list_hooks({});
+    CK(ls::host_commands(&list) == nullptr);
+    ls::set_list_hooks(installed);
+    CK(ls::host_commands(&list) == list.list);
+  }
+  {
+    ls::HostList list;
+    auto mixed = d;
+    mixed.host_list_id = [](const ls::HostList*) -> u64 { return 12345; };
+    mixed.host_list_texture_writes = [](const ls::HostList*) -> u64 { return 987; };
+    gpu::draw::set_draw_hooks(mixed);
+    gpu::draw::Seen seen;
+    seen.begin(&list, 42);
+    CK(seen.list == 12345 && seen.textures == 987 && seen.refresh == list.refresh_key().second);
+    gpu::draw::set_draw_hooks(d);
+    seen.begin(&list, 42);
+    CK(seen.list == list.id() && seen.textures == list.texture_writes());
+  }
   ls::set_list_hooks(list_saved);
   gpu::barriers::set_barriers_hooks(barriers_saved);
   gpu::hudless::set_hudless_hooks(hudless_saved);

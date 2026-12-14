@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "larp/core/base.h"
+#include "larp/core/containers/flat_map.h"
 #include "larp/gpu/barriers.h"
 #include "larp/gpu/cardzones.h"
 #include "larp/gpu/host_batch.h"
@@ -183,12 +184,19 @@ struct HostList {
   [[nodiscard]] bool is_title() const noexcept { return title_; }
   // A buffer or global barrier was recorded on the list.
   void noted_barrier() const noexcept;
+  // The list recorded a ray-tracing traversal read (rt::structure, rt::heap_structures), or a write of
+  // acceleration structures or the positions' pool (rt::copied, rt-7's builds): submissions on the other queue
+  // are ordered against it (Touch, upstream larp #5507). Both mark the list dirty.
+  void note_rt_read() const noexcept;
+  void note_rt_write() const noexcept;
   // Nothing recorded since the list was opened does any work.
   [[nodiscard]] bool untouched() const;
   // untouched's names, and no buffer or global barrier or occlusion query either: the list may be left out.
   [[nodiscard]] bool skippable_after_steps() const;
   // A pipeline the list binds, for reports of slow submissions.
   void used_pipeline(std::string_view name) const;
+  // Ordered snapshot for slow submissions and removal reports.
+  [[nodiscard]] std::set<std::string, std::less<>> pipeline_names() const;
   // The list's number since its last reset; (it, the refreshes' epoch).
   [[nodiscard]] u64 id() const noexcept { return id_.load(std::memory_order_relaxed); }
   [[nodiscard]] std::pair<u64, u64> refresh_key() const noexcept {
@@ -251,9 +259,10 @@ struct HostList {
   // A read back once the list has run: `buffer` (a reference handed over) to `dst`; the bytes of a row, the rows,
   // the title's pitch.
   void defer_read_back(ID3D12Resource* buffer, u8* dst, std::array<usize, 3> rows) const;
-  // For copyback: the textures moved into a write state since the reset (in no order), and one noted with its copy
-  // (kept if it has none).
+  // The first host texture written per title resource key since reset.
   [[nodiscard]] std::vector<std::pair<usize, std::shared_ptr<resource::HostTexture>>> wrote() const;
+  // Copyback needs every distinct live source to match the registered footprint.
+  [[nodiscard]] std::vector<std::pair<usize, std::shared_ptr<resource::HostTexture>>> wrote_for_copyback() const;
   void note_wrote(usize resource, const std::shared_ptr<resource::HostTexture>& copy) const;
   // Stores `what` (`bytes` of it) at `dst` once the list has run.
   void defer_write(u8* dst, queue::Written what, usize bytes) const;
@@ -330,7 +339,7 @@ struct HostList {
   // ---- state (the Rust's fields, each behind its own lock as there) ----
   mutable std::mutex named_mu;
   // By host copy (its pointer).
-  mutable std::unordered_map<usize, Named> named;
+  mutable FlatMap<usize, Named> named;
   mutable std::mutex entries_mu;
   mutable std::vector<Stated> entries;
   mutable std::mutex away_mu;
@@ -344,7 +353,9 @@ struct HostList {
   mutable std::atomic<u64> uses_changed{0};
   mutable std::atomic<u64> texture_writes_{0};
   mutable std::mutex pipelines_mu;
-  mutable std::set<std::string, std::less<>> pipelines;
+  // Own the names until reset. Indices survive vector growth, including short strings.
+  mutable FlatMap<u64, usize> pipeline_hashes;
+  mutable std::vector<std::string> pipelines;
   mutable std::atomic<u8> repeat_{0};
   mutable std::atomic<u64> hudless_{0};
   mutable std::atomic<u64> id_{0};
@@ -367,6 +378,9 @@ struct HostList {
   mutable host::Scratch scratch_;
   // Opened for recording and not cleared since.
   mutable std::atomic<bool> dirty{false};
+  // note_rt_read, note_rt_write (cleared with the list).
+  mutable std::atomic<bool> rt_read{false};
+  mutable std::atomic<bool> rt_write{false};
   // The prelude's list (Host::prelude_list), asked once: a reference the list holds; null: none.
   mutable std::once_flag prelude_once;
   mutable ID3D12GraphicsCommandList* prelude_list = nullptr;
@@ -437,6 +451,22 @@ struct HostList {
   bool title_ = false;
 };
 
+// Named callbacks let each hot call dispatch directly when its own standard
+// implementation is installed. Other callbacks may be customized independently.
+template <auto Standard>
+inline auto draw_query(decltype(Standard) installed, const HostList* h) {
+  if (installed == Standard) [[likely]] return Standard(h);
+  return installed(h);
+}
+inline u64 draw_id(const HostList* h) { return h->id(); }
+inline std::pair<u64, u64> draw_refresh_key(const HostList* h) { return h->refresh_key(); }
+inline u64 draw_texture_writes(const HostList* h) { return h->texture_writes(); }
+inline std::pair<u64, u64> draw_uses_key(const HostList* h) { return h->uses_key(); }
+inline bool draw_pass_state_left(const HostList* h) { return h->pass_state_left(); }
+inline void draw_note_program(const HostList* h, std::string (*what)(const void*), const void* context) {
+  h->note_program(what, context);
+}
+
 }  // namespace larp::gpu::list
 
 namespace larp::gpu::host {
@@ -463,9 +493,7 @@ struct HostListCalls {
   void (*record_textures)(ID3D12GraphicsCommandList* list, std::span<const barriers::Texture> textures) = nullptr;
   // twin_copy's warning, said once (tracing::warn!(?sub, text)). Unset: the log.
   void (*warn)(std::string_view text, const std::array<u32, 6>& sub) = nullptr;
-  // Not ported yet, so unset until their steps land:
-  // the list's Deferred (gpu-host-9b): `wrote`'s entry for `resource` made with `copy` if it has none (unset:
-  // nothing kept), and whether it holds nothing that works (unset: nothing);
+  // Remember the first copy per resource key for wrote() and distinct live alternatives for copyback.
   void (*deferred_wrote)(const list::HostList& list, usize resource,
                          const std::shared_ptr<resource::HostTexture>& copy) = nullptr;
   bool (*deferred_empty)(const list::HostList& list) = nullptr;

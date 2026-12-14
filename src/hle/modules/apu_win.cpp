@@ -152,12 +152,19 @@ struct Figures {
   // A command on a connection's worker, and from queued to started.
   Spent worker;
   Spent waited;
+  OverQuantum queue_to_end;
+  std::atomic<u64> queue_full_returns{0};
   // XApuDequeueResult answered "pending" while commands were accepted.
   std::atomic<u64> pending{0};
   // When the figures were last said in the log (ticks; 0: never).
   std::atomic<u64> said{0};
 };
 Figures g_figures;
+
+Hresult queue_full() noexcept {
+  g_figures.queue_full_returns.fetch_add(1, std::memory_order_relaxed);
+  return kQueueFull;
+}
 
 // The figures of the last minute, once a minute while commands come: on a
 // worker where there is one, else on the caller's thread.
@@ -168,18 +175,31 @@ void say_figures() {
     g_figures.said.compare_exchange_strong(last, now, std::memory_order_relaxed);
     return;
   }
+  // A different connection can publish a newer timestamp after we read now.
+  if (now <= last) return;
   const double seconds = thread::ticks_to_ns(now - last) / 1e9;
   if (seconds < 60.0 || !g_figures.said.compare_exchange_strong(last, now, std::memory_order_relaxed)) return;
   const Spent::Taken caller = g_figures.caller.take();
   const Spent::Taken worker = g_figures.worker.take();
   const Spent::Taken waited = g_figures.waited.take();
   const u64 pending = g_figures.pending.exchange(0, std::memory_order_relaxed);
-  log_text(Level::Info, "larp_hle::modules::apu",
-           std::format("audio decoder: {:.0f} s: {} commands; on the caller's thread {:.2f} ms a second (longest call "
-                       "{:.0f} us); on the worker {:.2f} ms a second over {} commands (longest {:.0f} us), queued "
-                       "{:.0f} us before starting on average (longest {:.0f} us); answered \"pending\" {} times",
-                       seconds, caller.count, caller.ms() / seconds, caller.longest_us(), worker.ms() / seconds,
-                       worker.count, worker.longest_us(), waited.mean_us(), waited.longest_us(), pending));
+  const u64 queue_to_end_over = g_figures.queue_to_end.take();
+  const u64 full = g_figures.queue_full_returns.exchange(0, std::memory_order_relaxed);
+  // Keep the periodic report off the file and stderr locks. One extra
+  // byte lets the queue detect overflow instead of accepting a partial line.
+  static LogSite site{"larp_hle::modules::apu", "", Level::Info, 0, 0};
+  char text[kMaxQueuedText + 1];
+  const auto line = std::format_to_n(
+      text, sizeof text,
+      "audio decoder: {:.0f} s: {} commands; on the caller's thread {:.2f} ms a second (longest call "
+      "{:.0f} us); on the worker {:.2f} ms a second over {} commands (longest {:.0f} us), queued "
+      "{:.0f} us before starting on average (longest {:.0f} us); answered \"pending\" {} times"
+      " | queue_full_returns={}"
+      " | >256 frames at 48kHz caller={} queue={} worker={} queue_to_end={}",
+      seconds, caller.count, caller.ms() / seconds, caller.longest_us(), worker.ms() / seconds,
+      worker.count, worker.longest_us(), waited.mean_us(), waited.longest_us(), pending, full,
+      caller.over, waited.over, worker.over, queue_to_end_over);
+  log_queued_text(site, std::string_view(text, line.out));
 }
 
 }  // namespace
@@ -244,7 +264,6 @@ struct Async {
   // Per stream: commands accepted whose results are not dequeued.
   std::unique_ptr<std::atomic<u32>[]> queued;
   std::atomic<u32> accepted{0};
-  std::atomic<u32> finished{0};
   u32 dequeued = 0;  // under dequeue_mu
   Doorbell bell;
   std::atomic<bool> stop{false};
@@ -286,7 +305,9 @@ usize Converter::run(f32 target_in, f32 ramp_in) {
   const f32* const active = input.data() + input_head;
   const usize frames = (input.size() - input_head) / channels;
   const f32 target = std::isfinite(target_in) ? clamp_pitch(target_in) : pitch;
-  const f32 ramp = std::fabs(ramp_in);
+  // A NaN step could poison pitch, then pos, which is converted to an input index.
+  // A non-finite step takes the same immediate transition as a zero ramp.
+  const f32 ramp = std::isfinite(ramp_in) ? std::fabs(ramp_in) : 0.0f;
   while (static_cast<usize>(pos) + 1 < frames) {
     const usize i = static_cast<usize>(pos);
     const f32 t = static_cast<f32>(pos - static_cast<f64>(i));
@@ -570,9 +591,10 @@ void work(Connection* connection) {
     report(id, connection->process, result);
     // Never full: the ring holds every command the connection may hold.
     while (!async.results.push(result)) Sleep(0);
-    async.finished.fetch_add(1, std::memory_order_release);
     if ((id.options & kSignal) != 0 && connection->event != nullptr) SetEvent(connection->event);
-    g_figures.worker.add(thread::ticks() - start);
+    const u64 end = thread::ticks();
+    g_figures.worker.add(end - start);
+    g_figures.queue_to_end.add(end - queued.at);
   };
   for (;;) {
     bool ran = false;
@@ -582,13 +604,16 @@ void work(Connection* connection) {
     }
     if (ran) say_figures();
     const u32 seen = async.bell.about_to_sleep();
+    // Observe disconnect before the last queue check. Otherwise a command
+    // accepted between an empty pop and the stop check could be skipped.
+    const bool stopping = async.stop.load(std::memory_order_acquire);
     if (const std::optional<Queued> queued = async.commands.pop()) {
       async.bell.awake();
       run(*queued);
       continue;
     }
     // Stopped, with everything accepted run.
-    if (async.stop.load(std::memory_order_acquire)) {
+    if (stopping) {
       async.bell.awake();
       return;
     }
@@ -602,7 +627,7 @@ Hresult enqueue_to_worker(Connection* handle, const CommandId& id, const Command
   const std::lock_guard lock(async.enqueue_mu);
   const usize stream = id.stream;
   if (stream >= handle->state.streams.size()) return kInvalidStream;
-  if (async.queued[stream].load(std::memory_order_acquire) >= handle->per_stream) return kQueueFull;
+  if (async.queued[stream].load(std::memory_order_acquire) >= handle->per_stream) return queue_full();
   const usize size = command_size(id.kind);
   if (size == 0) return kInvalidCommand;
   Queued queued{};
@@ -613,7 +638,7 @@ Hresult enqueue_to_worker(Connection* handle, const CommandId& id, const Command
   if (!async.commands.push(queued)) {
     // Not reached: the per-stream count above bounds the ring.
     async.queued[stream].fetch_sub(1, std::memory_order_acq_rel);
-    return kQueueFull;
+    return queue_full();
   }
   const u32 accepted = async.accepted.fetch_add(1, std::memory_order_acq_rel) + 1;
   // An optional out parameter.
@@ -730,7 +755,7 @@ Hresult XApuEnqueueCommand(Connection* handle, const CommandId* command, u32* to
     State& state = handle->state;
     const usize stream = id.stream;
     if (stream >= state.streams.size()) return kInvalidStream;
-    if (state.queued[stream] >= handle->per_stream) return kQueueFull;
+    if (state.queued[stream] >= handle->per_stream) return queue_full();
     if (command_size(id.kind) == 0) return kInvalidCommand;
     ApuResult result = fresh_result(id);
     run_command(*handle, id, command, result);
@@ -781,9 +806,10 @@ u32 XApuGetResultCount(Connection* handle, u32* total) {
     const std::lock_guard lock(async->dequeue_mu);
     // An optional out parameter.
     if (total != nullptr) *total = async->dequeued;
-    // Finished and not dequeued (the ring's own count, read on its
-    // consumer's side, is exact for what the worker has put in).
-    return async->finished.load(std::memory_order_acquire) - async->dequeued;
+    // The consumer lock keeps the head fixed while size() reads the published
+    // tail. A separate count updated after push could lag a successful pop
+    // and underflow when subtracting the number already dequeued.
+    return static_cast<u32>(async->results.size());
   }
   std::lock_guard lock(handle->mu);
   // An optional out parameter.
@@ -794,6 +820,9 @@ u32 XApuGetResultCount(Connection* handle, u32* total) {
 namespace detail {
 
 Figures take_figures() noexcept {
+  // Explicit collection by a test or benchmark starts a new reporting
+  // interval. An old minute deadline must not consume a fresh burst.
+  g_figures.said.store(thread::ticks(), std::memory_order_relaxed);
   const Spent::Taken caller = g_figures.caller.take();
   const Spent::Taken worker = g_figures.worker.take();
   const Spent::Taken waited = g_figures.waited.take();
@@ -806,6 +835,11 @@ Figures take_figures() noexcept {
   f.worker_longest_us = worker.longest_us();
   f.wait_mean_us = waited.mean_us();
   f.wait_longest_us = waited.longest_us();
+  f.caller_over = caller.over;
+  f.wait_over = waited.over;
+  f.worker_over = worker.over;
+  f.queue_to_end_over = g_figures.queue_to_end.take();
+  f.queue_full_returns = g_figures.queue_full_returns.exchange(0, std::memory_order_relaxed);
   f.pending = g_figures.pending.exchange(0, std::memory_order_relaxed);
   return f;
 }

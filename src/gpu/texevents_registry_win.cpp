@@ -23,6 +23,7 @@
 #include "larp/gpu/descriptor_stage.h"
 #include "larp/gpu/frame.h"
 #include "larp/gpu/texevents.h"
+#include "larp/gpu/texevents_slots.h"
 
 namespace larp::gpu::texevents {
 
@@ -402,7 +403,9 @@ void read_late(Late& late, bool by_drain);
 struct TextureThread {
   std::mutex mu;
   std::condition_variable wake;
-  std::deque<std::shared_ptr<Late>> work;
+  // Queue::uploads owns the pending reads. A drain may finish one
+  // before the worker gets here. Avoid keeping its texture alive.
+  std::deque<std::weak_ptr<Late>> work;
   bool running = false;
 };
 
@@ -420,10 +423,10 @@ void send_late(const std::shared_ptr<Late>& late) {
           {
             std::unique_lock lock(t->mu);
             t->wake.wait(lock, [t] { return !t->work.empty(); });
-            next = std::move(t->work.front());
+            next = t->work.front().lock();
             t->work.pop_front();
           }
-          read_late(*next, false);
+          if (next) read_late(*next, false);
         }
       }).detach();
       t->running = true;
@@ -1143,6 +1146,14 @@ void handle_sent(u64 handle, const std::shared_ptr<Hosted>& hosted) {
   if (made) told(handle);
 }
 
+std::vector<u64> slots_showing_batch(std::span<const u64> addresses) {
+  if (addresses.empty()) return {};
+  // Registry::show removes a slot's previous entry before inserting it.
+  if (addresses.size() == 1) return slots_showing(addresses.front());
+  const std::lock_guard lock(g_registry_mu);
+  return detail::collect_slots_showing(addresses, g_registry.by_address);
+}
+
 std::vector<u64> slots_showing(u64 address) {
   std::vector<u64> out;
   const std::lock_guard lock(g_registry_mu);
@@ -1211,9 +1222,15 @@ std::optional<Drained> take() {
     Late& late = *p.late;
     late.hosted->queued.fetch_sub(1, kRelaxed);
     Upload upload;
-    upload.hosted = late.hosted;
     {
       const std::lock_guard state(late.mu);
+      // A cancelled upload can otherwise make its first allocation at
+      // the drain just to retire it. Keep the normal transitions for
+      // existing textures, readers, slots and surviving registry entries.
+      if (late.state == Bytes::Dropped && p.late.use_count() == 1 && late.hosted.use_count() == 1 &&
+          late.hosted->has_left() && !late.hosted->made())
+        continue;
+      upload.hosted = late.hosted;
       if (late.state == Bytes::Read && late.buffer) {
         upload.from = std::move(late.buffer);
         upload.offset = late.offset;

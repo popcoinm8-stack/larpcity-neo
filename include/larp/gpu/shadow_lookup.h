@@ -49,6 +49,9 @@ struct LookupHooks {
   Made (*shared_buffer)(u64 size) = nullptr;
   // host: an unordered-access buffer in the card's memory (Host::uav_buffer).
   HostRef (*uav_buffer)(u64 size) = nullptr;
+  // A reusable piece of a card heap for a complete initial upload.
+  // It can contain old data. Return null to use committed storage.
+  HostRef (*card_heap_buffer)(u64 size) = nullptr;
   // host: one placed `lead` bytes up a heap of its own in the fed heap's pool; the heap into `heap`.
   HostRef (*uav_buffer_in_heap)(u64 size, u64 lead, HostRef* heap) = nullptr;
   // host: a buffer of memory the GPU owns, placed at `offset` of `heap` (null: committed).
@@ -69,7 +72,8 @@ struct LookupHooks {
   bool (*long_ago)(u64 used, u64 limit_ms, u64 frames) = nullptr;
   u64 (*ram_idle_ms)() = nullptr;
   u64 (*now_ms)() = nullptr;
-  u64 (*private_resident)() = nullptr;
+  // Private working set and commit in bytes, zero where unavailable.
+  u64 (*private_resident)(u64* committed) = nullptr;
   std::pair<u64, u64> (*submissions)() = nullptr;
   u64 (*retired_waiting)() = nullptr;
   void (*trail)(const std::string& text) = nullptr;
@@ -189,6 +193,8 @@ inline constexpr u64 kWindowMappedMost = u64{4096} << 20;
 void install();
 
 namespace detail {
+// Collect and print a sample without advancing the once-per-minute timer.
+void memory_line_now();
 // Tests: windows, uploads waiting, counts and hooks gone (not the zeros buffer).
 void lookup_reset();
 }  // namespace detail

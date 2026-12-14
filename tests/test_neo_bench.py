@@ -1,0 +1,288 @@
+"""Regression cases for the standalone Neo / LarpBench reporter."""
+import csv
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import neo_bench as b
+
+
+def line(t, text, day=1):
+    return f"2026-10-{day:02d}T{t}Z  INFO larp_gpu::host: {text}\n"
+
+
+def host(t, fps=40, draws=3000, day=1):
+    return line(t, f"{fps} fps, {1000/fps} ms/frame (2.0 ms preparing: copies 0.0 ms), "
+                   f"{draws} draws/frame; 0 without a host pipeline (1 being made); the card about 88% busy", day)
+
+
+def present(t, peak=350, count=200):
+    return line(t, f"times between presents over {count} frames: shortest 8.5 ms, median 25, "
+                   f"95th percentile 27, 99th 35, longest {peak}; change from one to the next: median 1")
+
+
+def fg(t):
+    return line(t, "XeSS frame generation: 22.5 presents a second, 45.0 pictures shown; between presents longest 70.0 ms")
+
+
+class Bench(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.log = self.root / "play.log"
+        self.report = self.root / "bench-20261001-235950.txt"
+
+    def write(self, s):
+        self.log.write_text(s, encoding="utf8")
+
+    def routes(self, status="complete"):
+        self.report.write_text(f"LarpBench 20261001-235950 ({status})\n"
+                               "Settings: route speed 75%, repeats 2, time of day 14, weather 3.\n"
+                               "=== Segment 1/2 (route-1.txt run 1/2) ===  23:59:50 -> 00:00:10 (local time)\n"
+                               "=== Segment 2/2 (route-1.txt run 2/2) ===  00:00:10 -> 00:00:30 (local time)\n", encoding="utf8")
+        self.write("".join(host(f"03:00:{t:02}", 40 if t < 10 else 44, day=2) for t in (1, 6, 10, 11, 16, 21, 26, 30)) +
+                   host("02:59:56", day=2))
+
+    def analyze(self):
+        return b.analyze([self.log], self.report, "-03:00")
+
+    def test_midnight_repeats_boundaries_and_offset(self):
+        self.routes()
+        d = self.analyze()
+        self.assertEqual([r["windows"] for r in d["segments"]], [4, 4])
+        self.assertEqual([r["coverage_pct"] for r in d["segments"]], [95, 95])
+        self.assertEqual(d["segments"][1]["end"], "2026-10-02T03:00:30Z")
+        self.assertEqual(len(d["groups"]), 1)
+        self.assertTrue(d["complete"])
+        self.assertAlmostEqual(d["groups"][0]["spread"], 3)
+        with self.assertRaisesRegex(ValueError, "No matching"):
+            b.analyze([self.log], self.report, "Z")
+
+    def test_overlapping_windows_cannot_fill_a_gap(self):
+        self.routes()
+        self.write("".join(host(f"03:00:{t:02}", day=2) for t in (1, 2, 3)))
+        d = b.analyze([self.log], self.report, "-03:00")
+        self.assertFalse(d["complete"])
+        self.assertEqual(d["segments"][0]["coverage_pct"], 35)
+
+    def test_wait_is_correlated_once_and_budget_uses_same_window(self):
+        wait = "a draw or dispatch waited for its pipeline in play"
+        self.write(line("00:00:01", wait + " ms=42") + line("00:00:09", wait + " ms=389") +
+                   line("00:00:09", wait + " (created in play) nth=1") +
+                   present("00:00:10") + host("00:00:10") +
+                   line("00:00:10.01", "card memory, the system's count: the card's own in use 905 MB of a budget of 800 MB"))
+        d = b.analyze([self.log])
+        self.assertEqual(d["logged_waits"], 1)
+        self.assertEqual(d["windows"][0]["max_wait_ms"], 389)
+        self.assertEqual(d["summary"]["host"]["over_budget_peak_mb"], 105)
+        self.assertIn("Largest host gaps", b.html_report(d))
+
+    def test_split_duplicate_and_matching_pacing(self):
+        self.write(host("00:00:05", draws=50) + host("00:00:10"))
+        other = self.root / "play.log.err"
+        other.write_text(present("00:00:04.999", 500) + present("00:00:09.995", 101) +
+                         line("00:00:10.001", "card memory, the system's count: the card's own in use 501 MB of a budget of 999 MB"),
+                         encoding="utf-16")
+        d = b.analyze([self.log, self.log, other])
+        summary = d["summary"]["host"]
+        self.assertEqual(summary["windows"], 1)
+        self.assertEqual(summary["vram_peak_mb"], 501)
+        self.assertEqual(summary["over_100ms"], 1)
+        self.assertEqual(summary["worst_present_ms"], 101)
+        self.assertEqual(summary["p99_window_median_ms"], 35)
+
+    def test_inclusive_draw_filter_and_missing_pacing(self):
+        self.write("".join(host("00:00:%02d" % (5*i), draws=n) for i,n in enumerate((1499,1500,3000,3001),1)))
+        d = b.analyze([self.log], min_draws=1500, max_draws=3000)
+        self.assertEqual(d["summary"]["host"]["windows"], 2)
+        self.assertIsNone(d["summary"]["host"]["over_100ms"])
+
+    def test_fg_and_host_never_average_together(self):
+        self.write(fg("00:00:06") + host("00:00:06"))
+        d = b.analyze([self.log])
+        self.assertEqual(d["summary"]["host"]["rate_mean"], 40)
+        self.assertEqual(d["summary"]["fg"]["rate_mean"], 22.5)
+        self.assertEqual(d["summary"]["fg"]["pictures_mean"], 45)
+        self.assertNotIn("pictures", d["windows"][1] if d["windows"][1]["source"] == "host" else d["windows"][0])
+
+    def test_worker_time_is_not_cpu_and_samples_are_scoped(self):
+        self.write(line("00:00:00", "host pipeline workers: started workers=4 while_held=4 logical=8") +
+                   line("00:00:10", "pipeline warmup complete=true elapsed_ms=10000 shader_hits=0 shader_misses=25") +
+                   line("00:00:10.01", "pipeline warmup counts complete=true elapsed_ms=10000 cached_psos=1 new_psos=45") +
+                   line("00:00:10.02", "the makers workers_making_s=38.0") +
+                   line("00:00:20", "render phases are built, held queued_at_its_start=7 ms=4000") + host("00:00:25"))
+        initial = b.analyze([self.log])["phases"]["warmup"]
+        self.assertEqual(initial["worker_occupancy_pct"], 95)
+        self.assertIsNone(initial["process_cpu_pct"])
+        self.assertEqual(initial["new_psos"], 45)
+        samples = self.root / "cpu.csv"
+        samples.write_text("timestamp_utc,pid,process_cpu_pct,system_cpu_pct,available_ram_bytes,commit_headroom_bytes\n"
+                           "2026-10-01T00:00:05Z,44,72,90,1048576,2097152\n"
+                           "2026-10-01T00:00:18Z,44,51,71,0,0\n"
+                           "2026-10-01T00:00:23Z,44,42,53,0,0\n", encoding="utf8")
+        d = b.analyze([self.log], load=samples)
+        self.assertEqual(d["phases"]["warmup"]["process_cpu_pct"], 72)
+        self.assertEqual(d["phases"]["warmup"]["commit_min_mib"], 2)
+        self.assertEqual(d["phases"]["render_hold"]["process_cpu_pct"], 51)
+        self.assertEqual(d["segments"][0]["process_cpu_pct"], 42)
+        samples.write_text(samples.read_text().replace("23Z,44,", "23Z,55,"))
+        with self.assertRaisesRegex(ValueError, "process IDs"):
+            b.analyze([self.log], load=samples)
+
+    def test_existing_sampler_and_estimated_legacy_warmup(self):
+        self.write(line("00:00:01", "creations in earlier runs are queued listed=10") +
+                   line("00:00:10", "every queued one is made, the title gets its input created_without_blob=5") +
+                   host("00:00:20"))
+        csv_path = self.root / "cpu.csv"
+        csv_path.write_text("utc,total_pct,neo_pct,neo_instances,available_mb,commit_limit_bytes,committed_bytes\n"
+                            "2026-10-01T00:00:08Z,93,71,1,104,3145728,1048576\n", encoding="utf8")
+        d = b.analyze([self.log], load=csv_path)
+        self.assertEqual(d["phases"]["warmup"]["commit_min_mib"], 2)
+        self.assertTrue(d["phases"]["warmup"]["estimated"])
+
+    def test_partial_and_unsupported_sensor_fields(self):
+        self.routes("partial")
+        self.report.with_suffix(".csv").write_text(
+            "segment,t_s,vram_mb,budget_mb,temp_c,clock_mhz,power_w,load_pct\n"
+            "1,1.0,1200,4000,0,0,0,0\n2,1.0,1400,4000,60,1900,45,90\n", encoding="utf8")
+        d = self.analyze()
+        self.assertFalse(d["complete"])
+        self.assertIsNone(d["segments"][0]["gpu_load_pct"])
+        self.assertEqual(d["segments"][1]["gpu_load_pct"], 90)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            b.compare(d, d)
+
+    def test_compare_and_missing_windows(self):
+        self.routes()
+        d = self.analyze()
+        b.compare(d, self.analyze())
+        self.assertEqual(d["groups"][0]["delta_pct"], 0)
+        d["settings"]["speed_pct"] = 100
+        with self.assertRaisesRegex(ValueError, "settings"):
+            b.compare(d, self.analyze())
+        self.write(host("03:00:05", day=2))
+        partial = self.analyze()
+        self.assertEqual(partial["segments"][1]["source"], "missing")
+        self.assertFalse(partial["complete"])
+
+    def test_upload_counters_are_snapshots_and_never_summed(self):
+        def event(t, counts):
+            return line(t, "  uploaded buffer copies since startup, " + counts)
+
+        self.write(host("00:00:10") + event("00:00:30", "placed 6, padded 3, fallback 1") +
+                   event("00:00:20", "placed 1, padded 1, fallback 1") +
+                   event("00:00:05", "placed 0, padded 0, fallback 0") +
+                   event("00:00:40", "placed 99, padded 2, fallback 7x"))
+        data = b.analyze([self.log, self.log])
+        empty, first, last = data["uploads"]
+        self.assertIsNone(empty["placed_pct"])
+        self.assertEqual(first["placed_pct"], 33.33)
+        self.assertEqual((last["total"], last["placed_pct"]), (10, 60.0))
+        out = self.root / "uploads"
+        b.write_outputs(out, data)
+        with (out / "uploads.csv").open(encoding="utf-8-sig") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual([row["total"] for row in rows], ["0", "3", "10"])
+        self.assertIn("Uploaded buffer copies", (out / "report.html").read_text(encoding="utf8"))
+
+    def test_streaming_refusals_are_full_log_intervals(self):
+        def event(t, budget, room, when):
+            noun = "refusal" if budget == 1 else "refusals"
+            return line(t, f"streamed memory: {budget} {noun} of 3.5 MB in all for the title's budget "
+                        f"and {room} of 0.5 MB for room in the arena {when} "
+                        "(in use 2416.2 MB of a 2416.3 MB budget, automatic)")
+
+        self.write(event("00:00:01", 1, 0, "since the start") + host("00:00:10") +
+                   event("00:01:01", 150, 30, "in the last 60 s") +
+                   event("00:01:02", 0, 1, "in the last 0 s") +
+                   line("00:01:03", "streamed memory: 50 refusals of 30 MB in all"))
+        data = b.analyze([self.log, self.log])
+        first, interval, short = data["streaming"]
+        self.assertIsNone(first["seconds"])
+        self.assertIsNone(first["refusals_per_second"])
+        self.assertIsNone(short["refusals_per_second"])
+        self.assertEqual(interval["refusals_per_second"], 3)
+        self.assertEqual(interval["budget_refusals"], 150)
+        self.assertEqual(interval["arena_refusals"], 30)
+        self.assertEqual((interval["used_mib"], interval["pool_mib"]), (2416.2, 2416.3))
+        self.assertEqual(data["summary"]["host"]["windows"], 1)
+        output = self.root / "stream"
+        b.write_outputs(output, data)
+        with (output / "streaming.csv").open(encoding="utf-8-sig") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(rows[0]["refusals_per_second"], "")
+        self.assertIn("Streaming memory", (output / "report.html").read_text(encoding="utf8"))
+
+    def test_gpu_gaps_are_parsed_per_queue(self):
+        def event(t, queue, frames, between, same, unsent, sent, unknown):
+            return (f"2026-10-01T{t}Z  INFO larp_gpu::cardzones: "
+                    f"GPU gaps {queue} queue over {frames:.0f} frames (ms/frame): "
+                    f"between lists {between:.4f}; same submission {same:.4f}; "
+                    f"not yet sent {unsent:.4f}; sent but not begun {sent:.4f}; "
+                    f"send time unknown {unknown:.4f}\n")
+
+        self.write(host("00:00:10") +
+                   event("00:00:20", "graphics", 250, 2.75, 0.25, 1.4, 1.05, 0.05) +
+                   event("00:00:10", "graphics", 200, 1.25, 0.15, 0.6, 0.45, 0.05) +
+                   event("00:00:15", "compute", 200, 0.4, 0.05, 0.2, 0.125, 0.025) +
+                   event("00:00:22", "graphics", 0, 6.0, 6.0, 0, 0, 0) +
+                   line("00:00:25", "GPU gaps graphics queue over 200 frames (ms/frame): between lists 1.0000"))
+        data = b.analyze([self.log, self.log])
+        first, compute, second = data["gpu_gaps"]
+        graphics = data["gpu_gap_summary"]["graphics"]
+        self.assertEqual((graphics["frames"], graphics["reports"]), (450, 2))
+        self.assertEqual(graphics["median"]["between_lists_ms"], 2.0)
+        self.assertAlmostEqual(graphics["mean"]["between_lists_ms"], (200 * 1.25 + 250 * 2.75) / 450)
+        self.assertAlmostEqual(graphics["mean"]["not_yet_sent_ms"], (200 * 0.6 + 250 * 1.4) / 450)
+        self.assertEqual(data["gpu_gap_summary"]["compute"]["frames"], 200)
+        self.assertEqual(first, dict(time="2026-10-01T00:00:10Z", queue="graphics", frames=200,
+                                     between_lists_ms=1.25, same_submission_ms=0.15, not_yet_sent_ms=0.6,
+                                     sent_but_not_begun_ms=0.45, send_time_unknown_ms=0.05))
+        self.assertEqual(compute, dict(time="2026-10-01T00:00:15Z", queue="compute", frames=200,
+                                       between_lists_ms=0.4, same_submission_ms=0.05, not_yet_sent_ms=0.2,
+                                       sent_but_not_begun_ms=0.125, send_time_unknown_ms=0.025))
+        self.assertEqual((second["queue"], second["frames"], second["between_lists_ms"]), ("graphics", 250, 2.75))
+        output = self.root / "gaps"
+        b.write_outputs(output, data)
+        with (output / "gpu_gaps.csv").open(encoding="utf-8-sig") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual([(r["queue"], r["frames"], r["between_lists_ms"]) for r in rows],
+                         [("graphics", "200", "1.25"), ("compute", "200", "0.4"), ("graphics", "250", "2.75")])
+        report = (output / "report.html").read_text(encoding="utf8")
+        self.assertIn("GPU gaps", report)
+        self.assertIn("Graphics queue frame-weighted mean (450 frames, ms/frame)", report)
+        self.assertIn("Graphics queue median (2 reports, ms/frame) · between lists <strong>2.0000</strong>", report)
+        self.assertIn("Compute queue median (1 report, ms/frame) · between lists <strong>0.4000</strong>", report)
+
+    def test_report_export_escaping_and_no_overwrite(self):
+        self.routes()
+        d = self.analyze()
+        d["groups"][0]["route"] = "=<script>"
+        output = self.root / "out"
+        b.write_outputs(output, d)
+        self.assertFalse((output / "streaming.csv").exists())
+        self.assertFalse((output / "uploads.csv").exists())
+        self.assertFalse((output / "gpu_gaps.csv").exists())
+        self.assertEqual(d["gpu_gaps"], [])
+        self.assertEqual(d, json.loads((output / "summary.json").read_text(encoding="utf8")))
+        report = (output / "report.html").read_text(encoding="utf8")
+        self.assertNotIn("<script>", report)
+        self.assertNotIn("GPU gaps", report)
+        with (output / "groups.csv").open(encoding="utf-8-sig") as f:
+            self.assertTrue(next(csv.DictReader(f))["route"].startswith("'="))
+        with self.assertRaises(FileExistsError):
+            b.write_outputs(output, d)
+
+    def test_conflicting_logs(self):
+        self.write(host("00:00:05") + host("00:00:05", 50))
+        with self.assertRaisesRegex(ValueError, "Conflicting"):
+            b.analyze([self.log])
+
+
+if __name__ == "__main__":
+    unittest.main()

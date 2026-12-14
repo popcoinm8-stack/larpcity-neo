@@ -35,6 +35,17 @@ namespace larp::hle::dsp {
 using xasync::kInvalidArg;
 using xgameruntime::kOk;
 
+namespace {
+
+// Test binary32 before arithmetic, preserving every finite bit pattern.
+constexpr float finite_or_zero(float value) noexcept {
+  constexpr u32 kExponent = 0x7F80'0000u;
+  const u32 bits = std::bit_cast<u32>(value);
+  return std::bit_cast<float>((bits & kExponent) == kExponent ? 0u : bits);
+}
+
+}  // namespace
+
 namespace fft {
 
 const FftPlan& fft_plan() {
@@ -84,10 +95,12 @@ const FftPlan& fft_plan() {
 }
 
 void pack_zero_padded_input(std::span<const float, kBlockSize> input, Spectrum& dst, const FftPlan& plan) {
+  // A non-finite sample would poison the convolution history (upstream #5132).
+  // Clear it while packing, before the first FFT operation.
   for (usize q = 0; q < kCfftHalf; ++q) {
     const usize j = plan.bit_rev_9[q];
-    const float even = input[2 * j];
-    const float odd = input[2 * j + 1];
+    const float even = finite_or_zero(input[2 * j]);
+    const float odd = finite_or_zero(input[2 * j + 1]);
     dst.re[2 * q] = even;
     dst.re[2 * q + 1] = even;
     dst.im[2 * q] = odd;
@@ -263,8 +276,10 @@ std::optional<ConvolutionState> ConvolutionState::from_desc(const StreamDesc& de
     const float* const part = ir + p * kFftSize;
     Spectrum& spec = c.ir_partitions_[p];
     for (usize b = 0; b < kHalfBins; ++b) {
-      spec.re[b] = part[2 * b];
-      spec.im[b] = part[2 * b + 1];
+      // A bad coefficient would affect every block. The trailing marker
+      // was identified by its raw bits before this copy.
+      spec.re[b] = finite_or_zero(part[2 * b]);
+      spec.im[b] = finite_or_zero(part[2 * b + 1]);
     }
   }
   c.num_partitions_ = num_partitions;
@@ -306,8 +321,8 @@ void ConvolutionState::process(std::span<const float> input, std::span<float> ou
   fft::bit_reverse_swap(buf, plan);
   fft::fft1024(buf, plan, true, false);
 
-  const float gain_start = gains[0];
-  const float gain_step = (gains[1] - gains[0]) / static_cast<float>(kBlockSize);
+  const float gain_start = finite_or_zero(gains[0]);
+  const float gain_step = (finite_or_zero(gains[1]) - gain_start) / static_cast<float>(kBlockSize);
   for (usize j = 0; j < kCfftHalf; ++j) {
     const usize i0 = 2 * j;
     const usize i1 = i0 + 1;
@@ -354,6 +369,7 @@ struct Figures {
   // A block on a connection's worker, and from queued to started.
   Spent worker;
   Spent waited;
+  OverQuantum queue_to_end;
   // XDspSubmitCommand waited for the worker (a stream's blocks at the bound).
   std::atomic<u64> held{0};
   std::atomic<u64> said{0};
@@ -367,18 +383,29 @@ void say_figures() {
     g_figures.said.compare_exchange_strong(last, now, std::memory_order_relaxed);
     return;
   }
+  // A different connection can publish a newer timestamp after we read now.
+  if (now <= last) return;
   const double seconds = thread::ticks_to_ns(now - last) / 1e9;
   if (seconds < 60.0 || !g_figures.said.compare_exchange_strong(last, now, std::memory_order_relaxed)) return;
   const Spent::Taken caller = g_figures.caller.take();
   const Spent::Taken worker = g_figures.worker.take();
   const Spent::Taken waited = g_figures.waited.take();
   const u64 held = g_figures.held.exchange(0, std::memory_order_relaxed);
-  log_text(Level::Info, "dsp",
-           std::format("audio DSP: {:.0f} s: {} blocks; on the caller's thread {:.2f} ms a second (longest call {:.0f} "
-                       "us); on the worker {:.2f} ms a second over {} blocks (longest {:.0f} us), queued {:.0f} us "
-                       "before starting on average (longest {:.0f} us); a submit waited for the worker {} times",
-                       seconds, caller.count, caller.ms() / seconds, caller.longest_us(), worker.ms() / seconds,
-                       worker.count, worker.longest_us(), waited.mean_us(), waited.longest_us(), held));
+  const u64 queue_to_end_over = g_figures.queue_to_end.take();
+  // Keep the periodic report off the file and stderr locks. One extra
+  // byte lets the queue detect overflow instead of accepting a partial line.
+  static LogSite site{"dsp", "", Level::Info, 0, 0};
+  char text[kMaxQueuedText + 1];
+  const auto line = std::format_to_n(
+      text, sizeof text,
+      "audio DSP: {:.0f} s: {} blocks; on the caller's thread {:.2f} ms a second (longest call {:.0f} "
+      "us); on the worker {:.2f} ms a second over {} blocks (longest {:.0f} us), queued {:.0f} us "
+      "before starting on average (longest {:.0f} us); a submit waited for the worker {} times"
+      " | >256 frames at 48kHz caller={} queue={} worker={} queue_to_end={}",
+      seconds, caller.count, caller.ms() / seconds, caller.longest_us(), worker.ms() / seconds,
+      worker.count, worker.longest_us(), waited.mean_us(), waited.longest_us(), held,
+      caller.over, waited.over, worker.over, queue_to_end_over);
+  log_queued_text(site, std::string_view(text, line.out));
 }
 
 }  // namespace
@@ -423,6 +450,9 @@ struct Async {
   std::atomic<u32> progress{0};
   std::atomic<bool> stop{false};
   std::thread thread;
+  // Allocate the worker's output with the queue, inside the connection's
+  // fallback to inline processing if memory runs out.
+  alignas(64) std::array<float, kBlockSize> output{};
 };
 
 struct Dsp {
@@ -501,8 +531,10 @@ bool reverb_enabled_value(std::optional<std::string_view> value) noexcept {
 }
 
 void dry_passthrough(std::span<const float> input, std::span<float> output, std::array<float, 2> gains) {
-  const float gain_step = (gains[1] - gains[0]) / static_cast<float>(kBlockSize);
-  for (usize i = 0; i < kBlockSize; ++i) output[i] = input[i] * (gains[0] + gain_step * static_cast<float>(i));
+  const float gain_start = finite_or_zero(gains[0]);
+  const float gain_step = (finite_or_zero(gains[1]) - gain_start) / static_cast<float>(kBlockSize);
+  for (usize i = 0; i < kBlockSize; ++i)
+    output[i] = finite_or_zero(input[i]) * (gain_start + gain_step * static_cast<float>(i));
 }
 
 }  // namespace detail
@@ -539,13 +571,10 @@ Hresult XDspConnectWithMaximumStreamLimit(void* base, u32 base_length, u32 ir_se
 
 namespace {
 
-// Publishes a block's completion in the stream's status block, read by title
-// code on other threads: the fence makes the output samples visible before
-// `completed`.
+// Keep the ABI word in place. Pair with detail::load_completed in C++ consumers.
 void complete(Status& status, u32 ticket, Hresult result) noexcept {
   *static_cast<volatile Hresult*>(&status.result) = result;
-  std::atomic_thread_fence(std::memory_order_release);
-  *static_cast<volatile u32*>(&status.completed) = ticket;
+  std::atomic_ref<u32>(status.completed).store(ticket, std::memory_order_release);
 }
 
 // The connection's worker: each queued block in turn.
@@ -553,8 +582,6 @@ void work(Dsp* dsp) {
   thread::set_name("larp dsp");
   SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
   Async& async = *dsp->async;
-  // The result before it goes to the title's buffer.
-  const std::unique_ptr<std::array<float, kBlockSize>> out = std::make_unique<std::array<float, kBlockSize>>();
   const auto run = [&](const Job& job) {
     const u64 start = thread::ticks();
     g_figures.waited.add(start - job.at);
@@ -569,7 +596,7 @@ void work(Dsp* dsp) {
     // A deactivated stream's blocks are dropped unrun: nobody reads them.
     if (!gone && job.kind == JobKind::Convolve) {
       try {
-        stream.convolution->process(std::span<const float>(job.input, kBlockSize), std::span<float>(*out),
+        stream.convolution->process(std::span<const float>(job.input, kBlockSize), std::span<float>(async.output),
                                     {job.gains[0], job.gains[1]});
         computed = true;
       } catch (...) {
@@ -582,7 +609,7 @@ void work(Dsp* dsp) {
       if (!stream.deactivated) {
         if (job.kind == JobKind::Convolve) {
           if (computed)
-            std::memcpy(job.output, out->data(), kBlockSize * sizeof(float));
+            std::memcpy(job.output, async.output.data(), kBlockSize * sizeof(float));
           else
             std::memset(job.output, 0, kBlockSize * sizeof(float));
         } else if (job.kind == JobKind::Silence) {
@@ -595,7 +622,9 @@ void work(Dsp* dsp) {
     stream.in_flight.fetch_sub(1, std::memory_order_acq_rel);
     async.progress.fetch_add(1, std::memory_order_acq_rel);
     thread::wake_all(async.progress);
-    g_figures.worker.add(thread::ticks() - start);
+    const u64 end = thread::ticks();
+    g_figures.worker.add(end - start);
+    g_figures.queue_to_end.add(end - job.at);
   };
   for (;;) {
     bool ran = false;
@@ -645,20 +674,23 @@ Hresult submit_to_worker(Stream* stream, const Command* command, u32* ticket) {
   // At the bound the caller waits for the worker, which is running this
   // stream's earlier blocks or other streams' before them.
   bool held = false;
+  bool reserved = false;
   for (;;) {
     const u32 seen = async.progress.load(std::memory_order_acquire);
-    if (stream->in_flight.load(std::memory_order_acquire) < kInFlight) {
-      job.at = thread::ticks();
+    if (!reserved && stream->in_flight.load(std::memory_order_acquire) < kInFlight) {
       stream->in_flight.fetch_add(1, std::memory_order_acq_rel);
+      // An awake worker can finish the moment push publishes the queue tail.
+      // Publish the submitted ticket first and keep the reservation on retry.
+      *static_cast<volatile u32*>(&status.submitted) = next;
+      reserved = true;
+    }
+    if (reserved) {
+      job.at = thread::ticks();
       if (async.jobs.push(job)) break;
-      // Not reached while every stream keeps the bound: the ring has
-      // kInFlight slots a stream.
-      stream->in_flight.fetch_sub(1, std::memory_order_acq_rel);
     }
     if (!std::exchange(held, true)) g_figures.held.fetch_add(1, std::memory_order_relaxed);
     wait_for_progress(async, seen, 1);
   }
-  *static_cast<volatile u32*>(&status.submitted) = next;
   if (ticket != nullptr) *ticket = next;
   async.bell.ring();
   return kOk;
@@ -771,18 +803,21 @@ Hresult XDspSubmitCommand(Stream* stream, const Command* command, u32* ticket) {
   }
   Status& status = stream->status;
   const u32 next = status.submitted + 1;
-  // The status block is read by title code on other threads; the fence makes
-  // the output samples visible before `completed`.
+  // Publish the submitted ticket before completion on the inline path too.
   *static_cast<volatile u32*>(&status.submitted) = next;
   complete(status, next, kOk);
   if (ticket != nullptr) *ticket = next;
-  if (stream->dsp->async == nullptr) say_figures();
+  // An installed worker may have no jobs when all the streams run inline.
+  say_figures();
   return kOk;
 }
 
 namespace detail {
 
 Figures take_figures() noexcept {
+  // Explicit collection by a test or benchmark starts a new reporting
+  // interval. An old minute deadline must not consume a fresh burst.
+  g_figures.said.store(thread::ticks(), std::memory_order_relaxed);
   const Spent::Taken caller = g_figures.caller.take();
   const Spent::Taken worker = g_figures.worker.take();
   const Spent::Taken waited = g_figures.waited.take();
@@ -795,6 +830,10 @@ Figures take_figures() noexcept {
   f.worker_longest_us = worker.longest_us();
   f.wait_mean_us = waited.mean_us();
   f.wait_longest_us = waited.longest_us();
+  f.caller_over = caller.over;
+  f.wait_over = waited.over;
+  f.worker_over = worker.over;
+  f.queue_to_end_over = g_figures.queue_to_end.take();
   f.held = g_figures.held.exchange(0, std::memory_order_relaxed);
   return f;
 }

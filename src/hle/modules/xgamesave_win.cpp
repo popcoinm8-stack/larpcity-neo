@@ -38,6 +38,9 @@ constexpr u64 kQuota = u64{256} << 20;
 // What one update may write in all, as documented.
 constexpr usize kMaxUpdate = usize{16} << 20;
 const wchar_t kManifest[] = L"manifest";
+// Beside the manifest: the number of blob names it holds (u32 LE). Not a
+// number, so no blob file has this name (upstream #5210).
+const wchar_t kBlobCount[] = L"blobs";
 // Readable part of a container's folder name, at most.
 constexpr usize kReadable = 100;
 // One blob as the public API lays it out: name, size, data.
@@ -125,7 +128,8 @@ std::error_code write_file(const Path& path, std::span<const u8> data) {
   return ec;
 }
 
-std::expected<std::vector<u8>, std::error_code> read_file(const Path& path) {
+std::expected<std::vector<u8>, std::error_code> read_file(const Path& path,
+                                                         std::optional<usize> exact_size = std::nullopt) {
   const HANDLE file = ::CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                     nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (file == INVALID_HANDLE_VALUE) return std::unexpected(last_error());
@@ -134,6 +138,11 @@ std::expected<std::vector<u8>, std::error_code> read_file(const Path& path) {
     const std::error_code ec = last_error();
     ::CloseHandle(file);
     return std::unexpected(ec);
+  }
+  // Check the size of fixed records before allocating for a damaged file.
+  if (exact_size && static_cast<usize>(size.QuadPart) != *exact_size) {
+    ::CloseHandle(file);
+    return std::unexpected(std::make_error_code(std::errc::message_size));
   }
   std::vector<u8> out(static_cast<usize>(size.QuadPart));
   usize done = 0;
@@ -302,6 +311,16 @@ Current current(const Path& dir) {
     }
     auto names = detail::parse_manifest(*bytes);
     if (!names) continue;
+    // A manifest cut at a string boundary parses with fewer blob names whose
+    // files are here; the count, written before it, tells (upstream #5210).
+    // No count: a version written before it, read as before.
+    if (const auto count = read_file(version.dir / kBlobCount, sizeof(u32))) {
+      if (*count != detail::blob_count(names->size() - 2)) continue;
+    } else if (count.error() == std::errc::message_size) {
+      continue;
+    } else if (!is_not_found(count.error())) {
+      return std::unexpected(count.error());
+    }
     version.name = std::move((*names)[0]);
     version.display = std::move((*names)[1]);
     version.blobs.assign(std::make_move_iterator(names->begin() + 2), std::make_move_iterator(names->end()));
@@ -378,6 +397,7 @@ std::error_code commit(const Path& dir, u64 number, std::string_view name, std::
     }
     names.push_back(blob.name);
   }
+  if (const std::error_code wrote = write_file(staged / kBlobCount, detail::blob_count(names.size()))) return wrote;
   if (const std::error_code wrote = write_file(staged / kManifest, detail::manifest(name, display, names))) {
     return wrote;
   }
@@ -847,6 +867,11 @@ std::vector<u8> manifest(std::string_view name, std::string_view display, std::s
   add(display);
   for (const std::string_view blob : blobs) add(blob);
   return out;
+}
+
+std::vector<u8> blob_count(usize count) {
+  const u32 n = static_cast<u32>(count);
+  return {static_cast<u8>(n), static_cast<u8>(n >> 8), static_cast<u8>(n >> 16), static_cast<u8>(n >> 24)};
 }
 
 std::optional<std::vector<std::string>> parse_manifest(std::span<const u8> bytes) {

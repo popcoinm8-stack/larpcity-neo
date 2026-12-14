@@ -597,10 +597,23 @@ TEST(dstorage_store_roundtrip_write_reload_and_read_small_and_large_entries) {
   REQUIRE(hit_small.has_value() && hit_large.has_value());
   CHECK(same(hit_small->bytes(), small));
   CHECK(same(hit_large->bytes(), large));
-  // An entry past the cap is not stored.
+  // Adapted from RedactedMule's #280. After reopening, append at a new
+  // offset and verify that a subsequent reload can still find both keys.
+  const std::vector<u8> more(2048, 0x5A);
+  const auto another = fake_request(0x4000, more.size());
+  CHECK(reloaded.append(file, another, more) == Outcome::Stored);
+  const auto added = reloaded.get(file, another);
+  REQUIRE(added.has_value());
+  CHECK(same(added->bytes(), more));
+  data_end = reloaded.data_end();
   reloaded.close_files();
   st::detail::Private tiny(dir.path, data_end + 16);
   REQUIRE(tiny.load());
+  const auto old_hit = tiny.get(file, r_small);
+  const auto new_hit = tiny.get(file, another);
+  REQUIRE(old_hit.has_value() && new_hit.has_value());
+  CHECK(same(old_hit->bytes(), small) && same(new_hit->bytes(), more));
+  // An entry past the cap is not stored.
   CHECK(tiny.append(file, fake_request(0x3000, small.size()), small) == Outcome::OverCap);
 }
 
@@ -849,4 +862,47 @@ TEST(dstorage_worker_reuses_only_complete_reads_and_bounds_retention) {
   dd::release_file_for_tests(file);
   std::error_code ec;
   std::filesystem::remove(path, ec);
+}
+
+TEST(dstorage_store_leaves_its_drive_keep_free) {
+  constexpr u64 kGb = u64{1} << 30;
+  using st::detail::kKeepFree;
+  using st::detail::kLookEvery;
+  using st::detail::Room;
+  using Free = std::optional<u64>;
+  // 12 GB free with 3 GB stored: 2 GB more may go, the rest stays free.
+  Room room;
+  CHECK(room.allows(3 * kGb, kGb, [] { return Free(12 * kGb); }));
+  int looked = 0;
+  CHECK(room.allows(3 * kGb + (64 << 20), 128 << 20, [&] {
+    ++looked;
+    return Free(0);
+  }));
+  CHECK(looked == 0);
+  Room tight;
+  CHECK(!tight.allows(3 * kGb, 2 * kGb + 1, [] { return Free(12 * kGb); }));
+  // Already short of kKeepFree, or the free space unknown: nothing more.
+  Room short_of;
+  CHECK(!short_of.allows(0, 1, [] { return Free(kKeepFree - 1); }));
+  Room unknown;
+  CHECK(!unknown.allows(0, 1, [] { return Free(); }));
+  // Looked at again once kLookEvery more is stored: the drive filled from elsewhere.
+  Room again;
+  int looks = 0;
+  const auto free_gb = [&](u64 gb) {
+    ++looks;
+    return Free(gb * kGb);
+  };
+  CHECK(again.allows(0, 1 << 20, [&] { return free_gb(100); }));
+  CHECK(again.allows(kLookEvery - (1 << 20), 1 << 20, [&] { return free_gb(0); }));
+  CHECK(!again.allows(kLookEvery, 1 << 20, [&] { return free_gb(kKeepFree / kGb); }));
+  CHECK(looks == 2);
+}
+
+TEST(dstorage_store_space_check_rejects_wrapped_records) {
+  st::detail::Room room;
+  const auto plentiful = [] { return std::optional<u64>(~u64{0}); };
+  CHECK(room.allows(~u64{0} - 32, 32, plentiful));
+  CHECK(!room.allows(~u64{0} - 32, 33, plentiful));
+  CHECK(!room.allows(~u64{0}, 1, plentiful));
 }

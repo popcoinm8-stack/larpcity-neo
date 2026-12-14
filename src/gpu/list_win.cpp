@@ -19,6 +19,7 @@
 #include "larp/gpu/device.h"
 #include "larp/gpu/perf_flags.h"
 #include "larp/gpu/pix.h"
+#include "larp/gpu/record_priority.h"
 #include "larp/gpu/signature.h"
 
 namespace larp::gpu::list {
@@ -111,7 +112,10 @@ using State = Owned<RecordState>;
 // The host list's methods (host.rs's HostList), through the hooks.
 namespace hl {
 ID3D12GraphicsCommandList* commands(const HostList* l) {
+  // Test and invoke the same callback. A separately published flag can
+  // outlive its table and bypass an override installed by another thread.
   const auto f = hooks().host_list_commands;
+  if (f == direct_host_commands) [[likely]] return direct_host_commands(l);
   return f != nullptr ? f(l) : nullptr;
 }
 void open(const HostList* l) {
@@ -284,6 +288,8 @@ struct List {
   // the draw state the title set.
   std::mutex uploads_mu;
   std::vector<Upload> uploads;
+  u8* upload_cur = nullptr;
+  u8* upload_end = nullptr;
   Host host;
   std::mutex state_mu;
   State state;
@@ -756,6 +762,8 @@ Took take_from(List& list, bool with_gate) {
   {
     std::lock_guard lock(list.uploads_mu);
     t.uploads = std::exchange(list.uploads, {});
+    list.upload_cur = nullptr;
+    list.upload_end = nullptr;
   }
   State spare = spare_state();
   {
@@ -842,8 +850,42 @@ Hresult close(This self) {
   return object::kOk;
 }
 
+// A zero handle asks about this worker. The retained handle is used only
+// by the meter and teardown to restore the same worker, even while idle.
+struct RecordThreads {
+  static constexpr int highest = THREAD_PRIORITY_HIGHEST;
+  static std::optional<int> priority(usize id) noexcept {
+    const int value = GetThreadPriority(id ? reinterpret_cast<HANDLE>(id) : GetCurrentThread());
+    if (value == THREAD_PRIORITY_ERROR_RETURN) return std::nullopt;
+    return value;
+  }
+  static usize keep_current() noexcept {
+    HANDLE thread = nullptr;
+    if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &thread,
+                         THREAD_QUERY_INFORMATION | THREAD_SET_INFORMATION | SYNCHRONIZE, FALSE, 0))
+      return 0;
+    return reinterpret_cast<usize>(thread);
+  }
+  static bool set(usize id, int value) noexcept {
+    return SetThreadPriority(reinterpret_cast<HANDLE>(id), value) != 0;
+  }
+  static bool ended(usize id) noexcept { return WaitForSingleObject(reinterpret_cast<HANDLE>(id), 0) == WAIT_OBJECT_0; }
+  static void close(usize id) noexcept { CloseHandle(reinterpret_cast<HANDLE>(id)); }
+};
+
+std::atomic<detail::RecordTiming*> g_record_timing{nullptr};
+
+void recording_priority() {
+  if (auto* timing = g_record_timing.load(std::memory_order_acquire)) {
+    thread_local u64 observed = 0;
+    RecordThreads threads;
+    timing->recording(threads, observed);
+  }
+}
+
 Hresult reset(This self, This allocator, This pipeline) {
   if (allocator == nullptr) return object::kInvalidArg;
+  recording_priority();
   LARP_ZONE("list: reset");
   if (const auto f = hooks().dlssfg_discard_recording) f(self);
   // Every submission of the list has run (submissions are waited for).
@@ -851,6 +893,8 @@ Hresult reset(This self, This allocator, This pipeline) {
   {
     std::lock_guard lock(list.uploads_mu);
     list.uploads.clear();
+    list.upload_cur = nullptr;
+    list.upload_end = nullptr;
   }
   // The parts of a recording that was cut and never submitted go with it (a
   // submission takes the parts it runs). The title neither records into the
@@ -1547,17 +1591,41 @@ u8* allocate_upload(This self, u32 size32, u32 alignment) {
   // (both 32 bits wide: the upper halves of their registers are not the title's)
   const u64 size = size32;
   const usize align = std::max<usize>(alignment, 16);
-  const usize len = static_cast<usize>(size) + align;
   if (self == nullptr || !std::has_single_bit(align)) return nullptr;
-  Upload block(static_cast<u8*>(std::calloc(len, 1)));
-  if (block == nullptr) return nullptr;
-  // The offset is below `align`, so `size` bytes fit after it.
-  const uptr start = reinterpret_cast<uptr>(block.get());
-  u8* const at = block.get() + (((start + (align - 1)) & ~(uptr{align} - 1)) - start);
   List& list = list_of(self);
+  u8* at = nullptr;
   {
     std::lock_guard lock(list.uploads_mu);
-    list.uploads.push_back(std::move(block));
+    constexpr usize kArenaChunk = 65536;
+    // Keep zero-length allocations distinct, even at the end of a full chunk.
+    if (size != 0 && size <= kArenaChunk / 2 && align <= 4096) {
+      if (list.upload_cur != nullptr) {
+        const uptr cur = reinterpret_cast<uptr>(list.upload_cur);
+        const uptr aligned = (cur + (align - 1)) & ~(uptr{align} - 1);
+        const uptr end = reinterpret_cast<uptr>(list.upload_end);
+        if (aligned <= end && static_cast<usize>(end - aligned) >= size) at = reinterpret_cast<u8*>(aligned);
+      }
+      if (at == nullptr) {
+        Upload chunk(static_cast<u8*>(std::malloc(kArenaChunk)));
+        if (chunk == nullptr) return nullptr;
+        // Take ownership before publishing either cursor.
+        list.uploads.push_back(std::move(chunk));
+        u8* const base = list.uploads.back().get();
+        const uptr start = reinterpret_cast<uptr>(base);
+        const uptr aligned = (start + (align - 1)) & ~(uptr{align} - 1);
+        at = reinterpret_cast<u8*>(aligned);
+        list.upload_end = base + kArenaChunk;
+      }
+      list.upload_cur = at + size;
+      std::memset(at, 0, static_cast<usize>(size));
+    } else {
+      const usize len = static_cast<usize>(size) + align;
+      Upload block(static_cast<u8*>(std::calloc(len, 1)));
+      if (block == nullptr) return nullptr;
+      const uptr start = reinterpret_cast<uptr>(block.get());
+      at = block.get() + (((start + (align - 1)) & ~(uptr{align} - 1)) - start);
+      list.uploads.push_back(std::move(block));
+    }
   }
   with_state(self, [&](const HostList*, RecordState* s) {
     draw(hooks().draw_upload_block, s, reinterpret_cast<u64>(at), size);
@@ -2054,6 +2122,14 @@ void set_list_hooks(const ListHooks& h) noexcept { g_hooks.store(new ListHooks(h
 
 ListHooks list_hooks() noexcept { return hooks(); }
 
+const ListHooks& list_hooks_view() noexcept { return hooks(); }
+
+ID3D12GraphicsCommandList* direct_host_commands(const HostList* list) {
+  return list != nullptr ? list->list : nullptr;
+}
+
+ID3D12GraphicsCommandList* host_commands(const HostList* list) { return hl::commands(list); }
+
 Hresult create_allocator(This, u32 kind, const Iid* iid, This* out) {
   auto* const allocator = new Allocator{object::Object(kAllocatorFunctions.data()), kind};
   return object::hand_out(object::kAllocator, allocator, iid, kAllocatorIids, out);
@@ -2276,6 +2352,43 @@ void install() noexcept {
   h.list_tables_done = &tables_done;
   h.list_recycle = &recycle;
   queue::set_queue_hooks(h);
+}
+
+RecordPriorityRun::RecordPriorityRun() {
+  char value[64];
+  const DWORD n = GetEnvironmentVariableA("LARP_OPT_RECORD_PRIORITY", value, sizeof value);
+  if (n == 0 || n >= sizeof value || !perf_flags::record_priority_ab(std::string_view(value, n))) return;
+  // A worker that observed the pointer just before shutdown can arrive late.
+  // Keep the stopped object for the process lifetime, with its handles closed.
+  static auto* const timing = new (std::nothrow) detail::RecordTiming;
+  if (!timing) {
+    LARP_LOG(Warn, "gpu", "recording threads: no memory for the priority measurement");
+    return;
+  }
+  detail::RecordTiming* expected = nullptr;
+  active_ = g_record_timing.compare_exchange_strong(expected, timing, std::memory_order_release);
+}
+
+RecordPriorityRun::~RecordPriorityRun() {
+  if (!active_) return;
+  RecordThreads threads;
+  if (auto* timing = g_record_timing.exchange(nullptr, std::memory_order_acq_rel)) {
+    if (!timing->finish(threads))
+      LARP_LOG(Warn, "gpu", "recording threads: could not restore every saved thread priority on exit");
+  }
+}
+
+void record_priority_line() {
+  auto* const timing = g_record_timing.load(std::memory_order_acquire);
+  if (!timing) return;
+  RecordThreads threads;
+  const auto window = timing->advance(threads);
+  if (window == detail::RecordWindow::RestoreFailed)
+    LARP_LOG(Warn, "gpu", "recording threads: priority restoration failed, measurement stopped, retrying restoration");
+  else if (window == detail::RecordWindow::Invalid)
+    LARP_LOG(Warn, "gpu", "recording threads: skipped a window with an unverified priority change");
+  else if (const auto line = detail::record_line(window); !line.empty())
+    log_text(Level::Info, "larp_gpu::list", line);
 }
 
 namespace detail {

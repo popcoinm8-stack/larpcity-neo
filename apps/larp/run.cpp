@@ -35,6 +35,7 @@
 #include "hooks.h"
 #include "imports.h"
 #include "mips.h"
+#include "nvprofile.h"
 #include "prompts.h"
 #include "start.h"
 #include "subrender.h"
@@ -46,6 +47,7 @@
 #include "larp/game/builds.h"
 #include "larp/gpu/console.h"
 #include "larp/gpu/dxgi.h"
+#include "larp/gpu/record_priority.h"
 #include "larp/hle/host.h"
 #include "larp/hle/modules/d3d12x.h"
 #include "larp/hle/modules/dstorage.h"
@@ -57,6 +59,7 @@
 #include "larp/hle/modules/xmem.h"
 #include "larp/hle/mapmouse.h"
 #include "larp/hle/mousehook.h"
+#include "larp/hle/vehicle.h"
 #include "larp/hle/registry.h"
 #include "larp/hle/resolver.h"
 #include "larp/hle/runtime.h"
@@ -260,7 +263,7 @@ std::optional<std::string> deflate_self_test() {
 
 }  // namespace
 
-int run(const RunArgs& args) {
+int run(const RunArgs& args, const nvprofile::StartHeap& heap) {
   const Path exe = Path(std::u8string(args.exe.begin(), args.exe.end()));
   const auto failed = [](std::string_view what) {
     log_flush();
@@ -448,6 +451,7 @@ int run(const RunArgs& args) {
     ~PadReleaseGuard() { hle::gameinput::shutdown(); }
   };
   const PadReleaseGuard pad_release;
+  const gpu::list::RecordPriorityRun record_priority;
   // Which processors title threads run on, before anything starts one.
   hle::placement::start();
   // The settings file before the hooks that read it.
@@ -455,7 +459,9 @@ int run(const RunArgs& args) {
   // What the graphics mode set of it (graphics_mode.h), and what is recommended for this PC (syscheck.h):
   // said and written beside options.ini, never applied.
   gfxmode::report();
-  syscheck::run(exe, console == ConsoleArg::SeriesS);
+  // Loading NvAPI alone does not establish which adapter will run the title.
+  if (syscheck::run(exe, console == ConsoleArg::SeriesS) == syscheck::Vendor::Nvidia)
+    nvprofile::advise_at_start(heap);
   title_hooks::set_settings_calls({.output_size = &hle::settings::output_size,
                                    .live = &hle::settings::live,
                                    .lod_scale_at = &hle::settings::lod_scale_at,
@@ -516,10 +522,12 @@ int run(const RunArgs& args) {
     // After the stream pager (mips.h).
     if (const auto e = mips::install(hash, base, mips::rust_layer()); !e) return failed(e.error());
     title_hooks::streamed_final(hash, base);
-    // The world map's mouse and the direct camera (the release also places
-    // larp-hle vehicle.rs's seat and weapon reads here: not ported).
+    // The world map's mouse, the direct camera, then the seat and weapon
+    // reads and the vehicle camera's auto-centre (which asks whether the
+    // direct camera is in).
     hle::mapmouse::install(base);
     hle::mousehook::install(base);
+    hle::vehicle::install(hash, base);
     // The in-game benchmark (LARP_BENCHMARK): PengVIn's script hook and tour (hle/bench.h).
     hle::bench::install(base, temp->parent_path());
     title_hooks::render_phases(hash, base);

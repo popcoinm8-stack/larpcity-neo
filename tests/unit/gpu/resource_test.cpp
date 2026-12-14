@@ -1,12 +1,14 @@
 // Heaps and resources through the device's table: sizes, memory, the tables
 // by address, and (where the host has a D3D12 device) host copies and twins
 // made by the host's System32 d3d12.dll.
+#include <algorithm>
 #include <windows.h>
 #include <d3d12.h>
 
 #include <malloc.h>
 
 #include <array>
+#include <bit>
 #include <cstring>
 #include <vector>
 
@@ -24,7 +26,7 @@ namespace br = larp::gpu::barriers;
 namespace {
 template <class F>
 F at(ob::This o, usize slot) {
-  return reinterpret_cast<F>(o->table()[slot]);
+  return std::bit_cast<F>(o->table()[slot]);
 }
 using Query = ob::Hresult (*)(ob::This, const ob::Iid*, ob::This*);
 using Release = u32 (*)(ob::This);
@@ -492,6 +494,69 @@ TEST(gpu_resource_committed_and_the_title_allocator) {
   CHECK(rs::Memory::zeroed(100, 24).error() == ob::kInvalidArg);
   CHECK(rs::Memory::zeroed(~u64{0} >> 1, 4096).error() == ob::kInvalidArg);
   rs::set_resource_hooks({});
+}
+
+TEST(gpu_resource_water_target_hold_checks_identity_and_lifetime) {
+  struct Restore {
+    rs::ResourceHooks saved = rs::resource_hooks();
+    ~Restore() { rs::set_resource_hooks(saved); }
+  } restore;
+  static usize forgotten;
+  forgotten = 0;
+  rs::ResourceHooks hooks{};
+  hooks.copyback_buffers_forget = [](usize id) {
+    forgotten = id;
+    CHECK(!rs::TextureHold(id));
+  };
+  rs::set_resource_hooks(hooks);
+
+  const usize memory = reinterpret_cast<usize>(title_memory(3));
+  const D1 desc(tex2d(64, 64, 28, 1, 4));
+  ob::This texture = nullptr;
+  const auto made = rs::create_at_address(nullptr, memory, desc, 0, nullptr, &rs::kResourceIids[0], &texture);
+  REQUIRE(made == ob::kOk && texture != nullptr);
+  const usize id = reinterpret_cast<usize>(texture);
+  ob::Object foreign(texture->table());
+  foreign.refs.store(1);
+  CHECK(rs::is_resource(&foreign));
+  CHECK(!rs::TextureHold(reinterpret_cast<usize>(&foreign)));
+  CHECK(!rs::TextureHold(0));
+  CHECK(!rs::TextureHold(1));
+  CHECK(!rs::TextureHold(memory));
+  CHECK(texture->refs.load() == 1);
+  {
+    rs::TextureHold hold(id);
+    CHECK(hold && texture->refs.load() == 2);
+    CHECK(hold.release());
+    CHECK(!hold);
+  }
+  CHECK(texture->refs.load() == 1);
+  {
+    rs::TextureHold automatic(id);
+    CHECK(automatic && texture->refs.load() == 2);
+  }
+  CHECK(texture->refs.load() == 1);
+  // Both overlapping requests can publish a result while the title owns it.
+  {
+    rs::TextureHold first(id), second(id);
+    REQUIRE(first && second && texture->refs.load() == 3);
+    CHECK(first.release());
+    CHECK(!first.release());
+    CHECK(second.release());
+    CHECK(texture->refs.load() == 1 && forgotten == 0);
+  }
+  // After the last external release, neither request may publish a pointer
+  // and a third request may not borrow the remaining temporary references.
+  rs::TextureHold during_setup(id), overlapping(id);
+  REQUIRE(during_setup && overlapping);
+  CHECK(drop(texture) == 2);
+  CHECK(!rs::TextureHold(id));
+  CHECK(!overlapping.release());
+  CHECK(!rs::TextureHold(id));
+  CHECK(forgotten == 0);
+  CHECK(!during_setup.release());
+  CHECK(forgotten == id);
+  CHECK(!rs::TextureHold(id));
 }
 
 TEST(gpu_resource_at_addresses_and_placed_views) {
@@ -1063,4 +1128,64 @@ TEST(gpu_resource_desc1_sampler_feedback_is_refused) {
     CHECK(rs::create_at_address(nullptr, 0, one, 0, nullptr, &rs::kResourceIids[0], &out) == ob::kNotImpl);
     CHECK(out == nullptr);
   }
+}
+
+// ---- Upstream #5557: a texture's layouts, its barriers' ranges saturated and bounded ----
+
+namespace {
+constexpr u32 kMaxU32 = 0xFFFF'FFFFu;
+using LayoutRanges = std::vector<std::pair<std::array<u32, 6>, u32>>;
+}  // namespace
+
+TEST(gpu_resource_layouts_stated_saturates_overflowing_subresource_ranges) {
+  const std::array<u32, 3> shape{4, 3, 2};
+  rs::SubresourceLayouts layouts{10, {}};
+  // A first mip, slice or plane past 0 with a count of u32 max saturates instead of wrapping.
+  layouts.stated(shape, {1, kMaxU32, 0, 1, 0, 1}, 20);
+  LayoutRanges r = layouts.ranges();
+  REQUIRE(r.size() == 24);
+  CHECK(r[0].second == 10);
+  CHECK((r[1].second == 20 && r[2].second == 20 && r[3].second == 20));
+  CHECK(std::all_of(r.begin() + 4, r.end(), [](const auto& e) { return e.second == 10; }));
+  layouts.stated(shape, {0, 1, 1, kMaxU32, 0, 1}, 30);
+  r = layouts.ranges();
+  CHECK((r[0].second == 10 && r[4].second == 30 && r[8].second == 30 && r[12].second == 10));
+  layouts.stated(shape, {0, 1, 0, 1, 1, kMaxU32}, 40);
+  r = layouts.ranges();
+  CHECK((r[12].second == 40 && r[16].second == 10));
+}
+
+TEST(gpu_resource_layouts_stated_collapses_full_ranges_and_whole_barrier) {
+  const std::array<u32, 3> shape{3, 2, 2};
+  rs::SubresourceLayouts layouts{1, {}};
+  const LayoutRanges whole7{{br::kWhole, 7}}, whole5{{br::kWhole, 5}}, whole9{{br::kWhole, 9}};
+  layouts.stated(shape, {0, 3, 0, 2, 0, 2}, 7);
+  CHECK(layouts.ranges() == whole7);
+  layouts.stated(shape, {2, 0, 0, 0, 0, 0}, 8);
+  CHECK(layouts.ranges().size() == 12);
+  layouts.stated(shape, {0, kMaxU32, 0, kMaxU32, 0, kMaxU32}, 5);
+  CHECK(layouts.ranges() == whole5);
+  layouts.stated(shape, {1, 0, 0, 0, 0, 0}, 6);
+  CHECK(layouts.ranges().size() == 12);
+  layouts.stated(shape, br::kWhole, 9);
+  CHECK(layouts.ranges() == whole9);
+}
+
+TEST(gpu_resource_layouts_stated_ignores_empty_out_of_range_and_overflowing_shapes) {
+  const std::array<u32, 3> shape{4, 2, 1};
+  rs::SubresourceLayouts layouts{1, {}};
+  layouts.stated(shape, {99, 0, 0, 0, 0, 0}, 2);
+  layouts.stated(shape, {4, 1, 0, 1, 0, 1}, 2);
+  layouts.stated(shape, {0, 1, 2, 1, 0, 1}, 2);
+  layouts.stated(shape, {0, 1, 0, 1, 1, 1}, 2);
+  CHECK(layouts.ranges() == (LayoutRanges{{br::kWhole, 1}}));
+  rs::SubresourceLayouts degenerate{3, {}};
+  degenerate.stated({0, 1, 1}, {0, 1, 0, 1, 0, 1}, 4);
+  degenerate.stated({kMaxU32, 1, 1}, {0, 1, 0, 1, 0, 1}, 4);
+  degenerate.stated({1, 0, 1}, br::kWhole, 5);
+  CHECK(degenerate.ranges() == (LayoutRanges{{br::kWhole, 3}}));
+  degenerate.stated({kMaxU32, kMaxU32, kMaxU32}, {0, 1, 0, 1, 0, 1}, 4);
+  degenerate.stated({kMaxU32, 1, 1}, {0, 1, 0, 1, 0, 1}, 4);
+  degenerate.stated({1, 0, 1}, br::kWhole, 5);
+  CHECK(degenerate.ranges() == (LayoutRanges{{br::kWhole, 3}}));
 }
