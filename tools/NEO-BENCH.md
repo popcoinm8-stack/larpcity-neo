@@ -71,11 +71,39 @@ When the runtime logs GPU gaps, the HTML report, `summary.json` and `gpu_gaps.cs
 - **Sent but not begun** covers time after submission. Check dependencies, fence waits and scheduling.
 - **Send time unknown** covers gaps without a usable send timestamp.
 
+When the queue records include wait details, see **Queued submissions** and `gpu_waits.csv`. Each row splits pending time by the waits ahead of the submission. An early submission had at least 1 ms of lead when the previous list finished. A late one had less lead or arrived afterwards. The wait label records a dependency. It cannot tell you whether the fence was still blocking execution. Wait details may appear in older logs without the full gap breakdown. Each row shares the frame count of its report. Count those frames once per queue and report.
+
+The **Rendering changes** table and `render_events.csv` show logged upscaler context limits and frame generation switches, including events outside selected routes. Check the timestamps before comparing runs. A new context can change internal resolution even at a fixed output size. Missing switch events leave the active mode uncertain.
+
 Compare one queue at a time. Adding the four categories to their total double-counts the interval. Graphics and compute can overlap, so their sum cannot estimate frame time. Start with the default queue routing. If a logical queue spans physical engines, verify timestamp clocks before interpreting differences.
 
 ## Interpret the results
 
 - Host FPS, frame-generation presents per second and pictures shown per second are separate metrics. Frame-generation records have no draw filter. The chart uses capture order and omits unselected time.
-- A window typically spans about five seconds. The mean weights windows equally. P99 is the median of per-window 99th percentiles. The logs cannot reconstruct per-frame 1% lows or exact hitch counts.
+- A window typically spans about five seconds. The mean weights windows equally. P99 is the median of per-window 99th percentiles. Summary lines alone cannot reconstruct per-frame lows or exact hitch counts.
+- Set `LARP_FRAME_INTERVALS=1` for a detailed comparison. **Host frame intervals** and `frame_pacing.csv` use the raw host samples from selected windows. Neo Bench checks the count, P99 and maximum against the meter and excludes batches without a matching summary. A single long interval can lack a summary. Review uncovered windows before interpreting the lows. Check coverage before comparing runs. The separate DXGI return trace is excluded.
+- Session reports include **Host throughput by draw count** and `draw_pacing.csv`. Each host window belongs to one range based on its average draws per frame. A range with full raw coverage uses the total frames divided by their combined duration. When raw intervals are incomplete, the estimate uses the frame count and rounded mean duration of every window in the range. Estimates omit lows, percentiles and hitch counts. A missing count or duration leaves that range out. The group mean remains an unweighted average of window rates.
+- The frame table divides the frame count by the sum of the intervals. Each low is the reciprocal of the mean duration of the slowest fraction, rounded up to a whole number of frames. The 1% and 0.1% columns require 100 and 1,000 frames respectively. P50, P95 and P99 use the meter’s nearest-index rule. Hitch counts include every interval strictly longer than the indicated threshold. These are host intervals. Verify that frame generation is off when comparing native rendering.
 - An amber bar marks a window containing a gap over 100 ms. Compare its longest pipeline wait with the gap and check memory against the budget sampled at that window's end. Coincidence alone does not prove the cause.
 - `summary.json` contains the full analysis. `segments.csv`, `groups.csv` and `windows.csv` show individual runs, grouped results and the timeline. Missing measurements stay blank in CSV. Review hardware details, timestamps and route names before sharing reports.
+
+## Compare Neo captures
+
+Neo writes a final image named `frame-N.png` for each captured frame. Select the same frame numbers with `LARP_CAPTURE_FRAMES` and set `LARP_CAPTURE` to a separate folder for each run. Keep the scene, output size, internal resolution and graphics settings identical.
+
+```
+python tools/neo_target_check.py before --presented --compare after --json
+```
+
+Use `--presented` for the final RGB images. Neo samples every other row and column. The reported sizes are the saved image sizes. A match cannot rule out changes between sampled pixels. This mode ignores per-pass dumps and treats magenta and cyan as ordinary colours.
+
+## Check render-target dumps
+
+Neo's C++ layer does not write target dumps yet (`include/larp/gpu/capture.h` says they were not ported), so today the checker reads captures from larp diagnostics builds. Set `LARP_CAPTURE=<folder>`, `LARP_DUMP_TARGETS=1` and `LARP_CAPTURE_FRAMES=<frames>` (or use the capture key). Each captured frame writes one 8-bit RGB PNG per written 2D target, `frame-<frame>-<index>-<resource>-<w>x<h>-f<format>.png`, plus `frame-<frame>-ops.txt`. Pictures are half size unless `LARP_CAPTURE_FULL` is set. Float and depth targets are scaled to show structure, NaN is saved as magenta and infinity as cyan.
+
+```
+python tools/neo_target_check.py <folder> [--frame N] [--json]
+python tools/neo_target_check.py <folder> --compare <folder2>
+```
+
+The first form lists solid or black targets (info), NaN or infinity markers in float formats (error) and blocky noise (warning). A flag marks a target to look at and does not prove a fault. The second form matches targets of the same frame by index, size and format and names the first one whose PSNR or maximum difference passes `--psnr` or `--max-diff`. Compare captures made with the same settings, since scaling is per target. `--help` lists the thresholds.

@@ -218,6 +218,123 @@ class Bench(unittest.TestCase):
         self.assertEqual(rows[0]["refusals_per_second"], "")
         self.assertIn("Streaming memory", (output / "report.html").read_text(encoding="utf8"))
 
+    def test_intervals_use_host_samples_only_and_keep_exact_thresholds(self):
+        values = [10000] * 996 + [100000, 100001, 250000, 250001]
+        raw = " ".join(map(str, values))
+        events = (line("00:00:08", "DXGI Present return intervals us: 12 45") +
+                  line("00:00:09", "present intervals us: " + raw) +
+                  line("00:00:09", "times between presents over 1000 frames: 99th 10.0, longest 250.0") +
+                  host("00:00:10") + fg("00:00:10"))
+        self.write(events + host("00:00:20"))
+        data = b.analyze([self.log, self.log])
+        row, = data["frame_pacing"]
+        self.assertEqual((row["windows"], row["selected_windows"], row["frames"]), (1, 2, 1000))
+        self.assertEqual((row["over_100ms"], row["over_250ms"]), (3, 1))
+        self.assertEqual(row["fps"], round(1e9 / sum(values), 3))
+        self.assertEqual(row["low_1_fps"], round(1e7 / sum(values[-10:]), 3))
+        self.assertEqual(row["low_01_fps"], round(1e6 / 250001, 3))
+        self.assertEqual([row[k] for k in ("p50_ms", "p95_ms", "p99_ms", "worst_ms")], [10, 10, 10, 250.001])
+        self.assertTrue(any("coverage is partial" in w for w in data["warnings"]))
+        b.write_outputs(self.root / "out", data)
+        self.assertTrue((self.root / "out" / "frame_pacing.csv").exists())
+
+    def test_no_inferred_lows_from_short_or_invalid_intervals(self):
+        raw = line("00:00:08", "present intervals us: 20000 50000")
+        meter = line("00:00:09", "times between presents over 2 frames: 99th 50.0, longest 50.0")
+        self.write(raw + meter + host("00:00:10"))
+        row, = b.analyze([self.log])["frame_pacing"]
+        self.assertEqual(row["frames"], 2)
+        self.assertIsNone(row["low_1_fps"])
+        self.assertIsNone(row["low_01_fps"])
+        for bad in ("50000", "0 50000", "20000 60000", "2.0 50000", "4294967295 50000", "20000 50000 ..."):
+            self.write(raw.replace("20000 50000", bad) + meter + host("00:00:10"))
+            self.assertEqual(b.analyze([self.log])["frame_pacing"], [], bad)
+        for bad in (raw + raw.replace("20000", "30000"), raw.replace("08Z", "03Z"),
+                    raw.replace("present intervals", "DXGI Present return intervals")):
+            self.write(bad + meter + host("00:00:10"))
+            self.assertEqual(b.analyze([self.log])["frame_pacing"], [])
+
+    def test_only_selected_host_batches_contribute_to_frame_percentiles(self):
+        def event(t, samples, high, draws):
+            return (line(t, "present intervals us: " + samples) +
+                    line(t, f"times between presents over 2 frames: 99th {high}, longest {high}") +
+                    host(t, draws=draws))
+        self.write(event("00:00:05", "250001 300000", "300.0", 100) +
+                   event("00:00:10", "10000 20000", "20.0", 5000) +
+                   event("00:00:15", "100000 190000", "190.0", 9000))
+        good, = b.analyze([self.log], max_draws=7500)["frame_pacing"]
+        self.assertEqual((good["frames"], good["worst_ms"], good["selected_windows"]), (2, 20, 1))
+        self.write(host("00:00:10") + line("00:00:09", "present intervals us: 9000000"))
+        d = b.analyze([self.log])
+        self.assertFalse(d["frame_pacing"])
+        self.assertTrue(any("No usable raw host intervals" in w for w in d["warnings"]))
+
+    def test_queued_reports_split_late_and_early_per_queue(self):
+        header = b.STOOD + ", per frame over 30 frames, by the waits put on their queue ahead of them: "
+        item = ("behind waits of several kinds 1.250 ms in 3.0 stretches, of them 0.750 ms in 2.0 "
+                "before a submission sent under 1 ms before the list ahead of it ended or after; "
+                "2.0 were sent before that, by 1.50 ms on average and 4.00 at most")
+        compute = item.replace("several kinds", "several kinds (compute queue)")
+        self.write(host("00:00:10") + line("00:00:15", header + "; ".join((item, compute, item))) +
+                   line("00:00:16", header + item + "; " + compute[:-2]) +
+                   line("00:00:17", header + item.replace("0.750", "1.251")))
+        data = b.analyze([self.log, self.log])
+        g, c = data["gpu_waits"]
+        self.assertEqual((g["queue"], g["ahead"], g["frames"]), ("graphics", "multiple", 30))
+        self.assertEqual((g["pending_ms"], g["late_ms"], g["early_ms"]), (2.5, 1.5, 1))
+        self.assertEqual((c["queue"], c["early_ms"]), ("compute", 0.5))
+        self.assertEqual(data["gpu_gaps"], [])
+        folder = self.root / "out"
+        b.write_outputs(folder, data)
+        self.assertIn("Queued submissions", (folder / "report.html").read_text(encoding="utf8"))
+        with (folder / "gpu_waits.csv").open(encoding="utf-8-sig") as f:
+            self.assertEqual(len(list(csv.DictReader(f))), 2)
+
+    def test_throughput_by_draw_count_uses_all_intervals_and_excludes_fg(self):
+        def batch(t, draws, us):
+            return (line(t, f"present intervals us: {us} {us}") +
+                    line(t, f"times between presents over 2 frames: 99th {us/1000}, longest {us/1000}") +
+                    host(t, fps=1000000/us, draws=draws))
+        self.write(batch("00:00:05", 7499, 20000) + batch("00:00:10", 7500, 100000) +
+                   batch("00:00:15", 9499, 300000) + fg("00:00:15"))
+        data = b.analyze([self.log])
+        total, light, busy = data["draw_pacing"]
+        self.assertEqual((total["frames"], total["fps"]), (6, 7.143))
+        self.assertEqual((light["frames"], light["fps"]), (2, 50))
+        self.assertEqual((busy["group"], busy["frames"], busy["fps"]), ("7500-9499 draws", 4, 5))
+        self.assertEqual((busy["over_100ms"], busy["over_250ms"]), (2, 2))
+        self.assertIn("Host throughput by draw count", b.html_report(data))
+        b.write_outputs(self.root / "out", data)
+        self.assertTrue((self.root / "out" / "draw_pacing.csv").exists())
+
+    def test_partial_draw_ranges_use_all_summaries_or_omit_the_rate(self):
+        first = (line("00:00:05", "present intervals us: 20000 20000") +
+                 line("00:00:05", "times between presents over 2 frames: 99th 20, longest 20") +
+                 host("00:00:05", 50))
+        self.write(first + present("00:00:10", count=4) + host("00:00:10", 10))
+        total, group = b.analyze([self.log])["draw_pacing"]
+        self.assertEqual((total["frames"], group["fps"]), (6, 13.636))
+        self.assertEqual(group["method"], "Rounded window estimates")
+        self.assertNotIn("p99_ms", group)
+        self.write(first + host("00:00:10", 10))
+        self.assertEqual(b.analyze([self.log])["draw_pacing"], [])
+
+    def test_mixed_rendering_is_flagged_without_changing_rates(self):
+        context = "upscaler: the title made its FidelityFX context upscaler=DLSS flags=0 max_render=960x544 max_upscale=1920x1080"
+        self.write(host("00:00:10") + line("00:00:01", context) + line("00:00:02", context))
+        d = b.analyze([self.log])
+        self.assertFalse(any("upscaler" in w for w in d["warnings"]))
+        self.write(self.log.read_text() + line("00:00:04", "FSR frame generation: on, 1 generated") +
+                   line("00:00:03", context.replace("DLSS", "FSR")) +
+                   line("00:00:05", "frame generation: off; no generated frames"))
+        mixed = b.analyze([self.log])
+        self.assertEqual(mixed["summary"], d["summary"])
+        self.assertEqual([r["value"] for r in mixed["render_events"]][-2:], ["On", "Off"])
+        self.assertTrue(any("Multiple upscaler" in w for w in mixed["warnings"]))
+        self.assertTrue(any("Frame generation was enabled" in w for w in mixed["warnings"]))
+        b.write_outputs(self.root / "out", mixed)
+        self.assertTrue((self.root / "out" / "render_events.csv").exists())
+
     def test_gpu_gaps_are_parsed_per_queue(self):
         def event(t, queue, frames, between, same, unsent, sent, unknown):
             return (f"2026-10-01T{t}Z  INFO larp_gpu::cardzones: "
@@ -277,6 +394,39 @@ class Bench(unittest.TestCase):
             self.assertTrue(next(csv.DictReader(f))["route"].startswith("'="))
         with self.assertRaises(FileExistsError):
             b.write_outputs(output, d)
+
+    def test_build_name_in_timestamped_info_and_single_session_forms(self):
+        info = ('2026-12-12T22:25:50.172098Z  INFO larp_gpu::host: '
+                'LarpCity (github.com/larpcity/larp): larp build neo-t9-amd build="neo-t9-amd"\n')
+        self.write(info + host("00:00:05"))
+        self.assertEqual(b.analyze([self.log])["meta"]["build"], "neo-t9-amd")
+
+        self.write("larp build neo-t9-amd\n" + info + host("00:00:05"))
+        self.assertEqual(b.analyze([self.log])["meta"]["build"], "neo-t9-amd")
+
+        self.write("larp build neo-t9-amd (61a7212)\n" + info + host("00:00:05"))
+        self.assertEqual(b.analyze([self.log])["meta"]["build"], "neo-t9-amd (61a7212)")
+
+        self.write(info + "larp build neo-t8\n" + host("00:00:05"))
+        with self.assertRaisesRegex(ValueError, "Multiple builds"):
+            b.analyze([self.log])
+
+    def test_split_build_headers_preserve_revision_in_either_order(self):
+        err = self.root / "play.log.err"
+        err.write_text(line("00:00:01", 'larp build neo-test+1 build="neo-test+1"')
+                       + host("00:00:05"), encoding="utf-8")
+        self.write("larp build neo-test+1 (abc1234)\nthis larp build differs\n")
+        for paths in ([self.log, err], [err, self.log]):
+            self.assertEqual(b.analyze(paths)["meta"]["build"], "neo-test+1 (abc1234)")
+        err.write_text("larp build neo-test+1 (abc1235)\n" + host("00:00:05"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Multiple builds"):
+            b.analyze([err, self.log])
+
+    def test_card_vendor_mismatch_parses_adapter(self):
+        self.write("  card         AMD Radeon RX 7900 XTX (DXGI NVIDIA, Windows AMD), 24 GB (24564 MiB), "
+                   "Windows gives this program 22000 MiB now, driver 32.0.12033.1030, "
+                   "hardware ray tracing unknown, DLSS support unknown\n" + host("00:00:05"))
+        self.assertEqual(b.analyze([self.log])["meta"]["adapter"], "AMD Radeon RX 7900 XTX")
 
     def test_conflicting_logs(self):
         self.write(host("00:00:05") + host("00:00:05", 50))

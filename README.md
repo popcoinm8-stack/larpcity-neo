@@ -26,9 +26,12 @@ The changes below are on `main`. The Test 12 downloads above are unchanged.
 
 | Area | Change | Contributors |
 | --- | --- | --- |
+| Command recording | Claim list state and resource records per operation. Readers and competing recorders wait for exclusive access. | [leixner](https://github.com/leixner) [#385](https://github.com/larpcity/larpcity-neo/pull/385) |
 | Memory reports | Count refusals separately for the streaming budget and arena space, and calculate per-minute rates only for timed reports. | [starmrgamer123-hub](https://github.com/starmrgamer123-hub) [#402](https://github.com/larpcity/larpcity-neo/pull/402) |
 | Startup timing | Measure pipeline startup across midnight and UTC offsets, and flag unusable timestamps as unknown. | [starmrgamer123-hub](https://github.com/starmrgamer123-hub) [#404](https://github.com/larpcity/larpcity-neo/pull/404) |
 | GPU diagnostics | Report device loss, removal codes, diagnostic availability and subsequent pipeline errors. | [starmrgamer123-hub](https://github.com/starmrgamer123-hub) [#403](https://github.com/larpcity/larpcity-neo/pull/403) |
+| Build diagnostics | Read current build names and identify adapters when DXGI and Windows report different vendors. | [starmrgamer123-hub](https://github.com/starmrgamer123-hub) [#406](https://github.com/larpcity/larpcity-neo/pull/406) |
+| Capture comparison | Compare render targets by frame and pass, locate the first difference above a threshold and flag unusual pixel patterns. | [starmrgamer123-hub](https://github.com/starmrgamer123-hub) [#409](https://github.com/larpcity/larpcity-neo/pull/409) |
 | GPU timing | Show per-queue gaps in benchmark reports with separate window medians and frame-weighted averages. | [starmrgamer123-hub](https://github.com/starmrgamer123-hub) [#405](https://github.com/larpcity/larpcity-neo/pull/405) |
 | Descriptor staging | Let readers share cached views and avoid updating the range index for views without tracked memory ranges. | [leixner](https://github.com/leixner) [#399](https://github.com/larpcity/larpcity-neo/pull/399) |
 | Draw bindings | Avoid copying resource references when a constant buffer only needs a GPU address. Use the installed callback for each command list query. | [leixner](https://github.com/leixner) [#400](https://github.com/larpcity/larpcity-neo/pull/400) |
@@ -82,6 +85,7 @@ These settings apply to the current development source. Change one setting at a 
 | --- | --- |
 | `LARP_NEO_GEOMETRY_WHOLE=1` | Try whole streamed geometry buffers on cards with at least 14 GiB of dedicated memory. Neo checks the current budget and can fall back to tiled allocation. This can increase memory use. |
 | `LARP_SHADER_OPT=grouped` | Group translation retries for complex shaders. Compare preparation time with equivalent caches. |
+| `LARP_HEAP_SCATTER=1` | Use a compute queue for uploads and batch eligible graphics heap writes. Compare CPU submission time, GPU gaps, frame times and matching images. Compute uploads can compete with rendering. Leave unset for the standard copy queue. |
 | `LARP_COMPACT_HALF=1` | Use a shorter integer sequence to round 32-bit values to 16-bit floats. Arithmetic precision stays the same. Allow shaders to recompile, then compare GPU frame times and matching images with warm caches. |
 | `LARP_BUFFER_HEAP_MB=128` | NVIDIA adapters with up to 8 GiB use 32 MiB blocks by default. Select `32`, `64` or `128` to compare. Other adapters still default to 128 MiB. |
 | `LARP_COMPACT_TEXHEAPS=0` | NVIDIA adapters with up to 8 GiB and Tier 2 support now share compact texture heaps automatically. Use `0` for separate 64 MiB pools, `1` for compact separate pools or `shared` to request sharing on Tier 2. |
