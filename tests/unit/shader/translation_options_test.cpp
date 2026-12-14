@@ -204,6 +204,43 @@ TEST(translation_mesh_counts) {
   CHECK(translate(twice, {}, true) == translate(twice, kCounts, true));
 }
 
+// Ours (larp #5449): the one-wave mesh loop is an experiment a tester asks for (LARP_MESH_ONE_WAVE=1). Unasked, a
+// four-wave mesh shader stays four waves on every host; asked, it folds only where the host's waves are 32 wide.
+TEST(translation_mesh_one_wave) {
+  struct Restore {
+    u32 wave = em::host_max_wave();
+    std::optional<bool> asked = em::detail::set_test_mesh_one_wave(std::nullopt);
+    ~Restore() {
+      em::set_host_max_wave(wave);
+      em::detail::set_test_mesh_one_wave(asked);
+    }
+  } restore;
+  // translation_mesh_counts' program: four positions, one triangle from thread 0.
+  const Words program{0xbefc'03ff, 0x1004, 0xbf90'0009,
+                      0x7e00'02f2, 0x7e02'02ff, 0x0020'0400,
+                      0xf800'00cf, 0, 0xd765'0002, 0x0001'00c1,
+                      0x7da8'0481, 0xf800'0941, 1};
+  for (const u32 lanes : {32u, 64u}) {
+    em::set_host_max_wave(lanes);
+    em::detail::set_test_mesh_one_wave(std::nullopt);
+    const auto unasked = translate(program, {}, true, 128);
+    em::detail::set_test_mesh_one_wave(false);
+    const auto four = translate(program, {}, true, 128);
+    em::detail::set_test_mesh_one_wave(true);
+    const auto one = translate(program, {}, true, 128);
+    CHECK(unasked == four);
+    CHECK((four != one) == (lanes == 32));
+    if (lanes == 32) {
+      golden("mesh_four_waves", four);
+      golden("mesh_one_wave", one);
+    }
+    // 32 threads are one wave already: nothing to fold.
+    const auto small_asked = translate(program, {}, true, 32);
+    em::detail::set_test_mesh_one_wave(false);
+    CHECK(small_asked == translate(program, {}, true, 32));
+  }
+}
+
 TEST(translation_compact_half) {
   using Bin = em::bitcode::Bin;
   const auto narrow = [](u32 bits, bool rtz) {

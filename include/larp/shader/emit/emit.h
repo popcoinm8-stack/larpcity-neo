@@ -45,7 +45,7 @@ struct Source {
 
 // Global translator switches. LARP_NO_LIVE_QUADS is keyed separately by
 // rules_for, so selecting a pixel program leaves unrelated entries usable.
-inline constexpr std::array<std::string_view, 14> kSwitches = {
+inline constexpr std::array<std::string_view, 15> kSwitches = {
     "LARP_TABLE_BOUNDS",
     "LARP_DXIL_LAYOUT",
     "LARP_WIDE_SMEM",
@@ -56,6 +56,8 @@ inline constexpr std::array<std::string_view, 14> kSwitches = {
     // Ours (larp #3600, #5136), as larp_shader::SWITCHES of LarpNeo-Fast2's Rust.
     "LARP_FP16_FULL",
     "LARP_IEEE_MUL",
+    // Ours (larp #5449): the experimental one-wave mesh loop.
+    "LARP_MESH_ONE_WAVE",
     "LARP_LOOP_REPORT",
     "LARP_MESH_EDGE_FLAGS",
     "LARP_ROOT_CBV",
@@ -367,9 +369,17 @@ struct HostShader {
 // differs from it only where a factor is zero: zero times infinity or NaN is NaN instead of +0, and a zero product
 // keeps its sign. Read by every translation, so it is one of kSwitches. Read once.
 [[nodiscard]] bool ieee_mul();
+// Ours (larp #5449): whether a mesh shader whose lanes never meet is folded into one wave of 32 that loops over its
+// lanes on hosts with waves of 32 (Shader::try_fold_mesh_wave32; LARP_MESH_ONE_WAVE=1 or on). Experimental and off
+// by default: an isolated test measured the loop slower than four waves on a heavy integer workload (an RTX 3070 Ti,
+// 24.6 to 27.6 microseconds a dispatch), against larp #5449's -0.8 ms a frame at the marina on an RTX 4080. Read by
+// every mesh translation, so it is one of kSwitches. Read once.
+[[nodiscard]] bool mesh_one_wave();
 namespace detail {
 // Tests on this thread: ieee_mul as if set (none: the environment's). Returns the earlier override.
 std::optional<bool> set_test_ieee_mul(std::optional<bool> on) noexcept;
+// Tests on this thread: mesh_one_wave as if set (none: the environment's). Returns the earlier override.
+std::optional<bool> set_test_mesh_one_wave(std::optional<bool> on) noexcept;
 }  // namespace detail
 
 // The translation of a console shader container: its vertex, pixel, compute

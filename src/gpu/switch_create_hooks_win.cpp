@@ -40,6 +40,11 @@ void adapter_found(void* adapter) {
   // Ours (larp #5136).
   if (shader::emit::ieee_mul())
     LARP_LOG(Info, "gpu", "LARP_IEEE_MUL: legacy multiplies run as plain IEEE products (no zero guard)");
+  // Ours (larp #5449).
+  if (shader::emit::mesh_one_wave())
+    LARP_LOG(Info, "gpu",
+             "LARP_MESH_ONE_WAVE: mesh shaders whose lanes never meet run as one wave of 32 where the host's waves "
+             "are 32 wide (experimental)");
 }
 
 // host.rs windows_pipeline_identity: native driver blob compatibility for the adapter the device was made on.

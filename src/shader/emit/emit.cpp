@@ -348,6 +348,17 @@ u32 table_cbv_limit() {
 
 namespace {
 thread_local std::optional<bool> t_test_ieee_mul;
+thread_local std::optional<bool> t_test_mesh_one_wave;
+
+// An opt-in switch of ours: `1` or `on` (any case), spaces around it ignored.
+bool asked_for(const char* name) {
+  const auto v = env(name);
+  if (!v) return false;
+  std::string_view s = *v;
+  while (!s.empty() && (s.front() == ' ' || (s.front() >= '\t' && s.front() <= '\r'))) s.remove_prefix(1);
+  while (!s.empty() && (s.back() == ' ' || (s.back() >= '\t' && s.back() <= '\r'))) s.remove_suffix(1);
+  return s == "1" || (s.size() == 2 && (s[0] == 'o' || s[0] == 'O') && (s[1] == 'n' || s[1] == 'N'));
+}
 }  // namespace
 
 std::optional<bool> detail::set_test_ieee_mul(std::optional<bool> on) noexcept {
@@ -356,14 +367,17 @@ std::optional<bool> detail::set_test_ieee_mul(std::optional<bool> on) noexcept {
 
 bool ieee_mul() {
   if (t_test_ieee_mul) return *t_test_ieee_mul;
-  static const bool on = [] {
-    const auto v = env("LARP_IEEE_MUL");
-    if (!v) return false;
-    std::string_view s = *v;
-    while (!s.empty() && (s.front() == ' ' || (s.front() >= '\t' && s.front() <= '\r'))) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || (s.back() >= '\t' && s.back() <= '\r'))) s.remove_suffix(1);
-    return s == "1" || (s.size() == 2 && (s[0] == 'o' || s[0] == 'O') && (s[1] == 'n' || s[1] == 'N'));
-  }();
+  static const bool on = asked_for("LARP_IEEE_MUL");
+  return on;
+}
+
+std::optional<bool> detail::set_test_mesh_one_wave(std::optional<bool> on) noexcept {
+  return std::exchange(t_test_mesh_one_wave, on);
+}
+
+bool mesh_one_wave() {
+  if (t_test_mesh_one_wave) return *t_test_mesh_one_wave;
+  static const bool on = asked_for("LARP_MESH_ONE_WAVE");
   return on;
 }
 

@@ -500,6 +500,8 @@ void Shader::report_loop(usize block, u64 hash, u32 offset) {
 }
 
 bool Shader::try_fold_mesh_wave32() {
+  // Experimental (LARP_MESH_ONE_WAVE=1): four waves of 32 stay four waves unless asked.
+  if (!mesh_one_wave()) return false;
   if (!host_uses_wave32()) return false;
   if (!mesh || mesh->topology != 2 || lds_dwords != 0 || lds_.has_value()) return false;
   if (wave_size && *wave_size != 32) return false;
