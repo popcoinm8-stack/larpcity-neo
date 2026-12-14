@@ -107,9 +107,10 @@ These settings apply to the current development source. Change one setting at a 
 | `LARP_NEO_EPOCH_WATCH=1` | Try the two-level map for tracking writes to memory pages. It can speed up dense synthetic workloads and use more memory for sparse writes. Check both time and memory use. |
 | `LARP_OPT_RECORD_PRIORITY=1` | Raise each thread that records the title's command lists to the highest priority for the whole run (`1` or `on`). Neo restores the saved priorities on exit. Intended for 6 to 8 core processors with a fast card, where the processor is the limit. `play.log` says how many threads were raised. |
 | `LARP_OPT_RECORD_PRIORITY=ab` | Compare command recording with and without a priority change in alternating windows. Neo restores the saved priorities of eligible workers between windows. Use [the performance report](tools/neo_perf_report.py) to compare complete pairs. |
-| `LARP_FG_BACKEND=streamline` | DLSS Frame Generation through NVIDIA Streamline instead of NGX. Neo's packages do not include Streamline: put NVIDIA's Streamline DLLs in `bin\streamline` or set `LARP_STREAMLINE_DIR`. Without them Neo logs a warning and keeps its own present. |
+| `LARP_FG_BACKEND=streamline` | DLSS Frame Generation through NVIDIA Streamline instead of NGX. The [launcher's advanced settings](FEATURES.md#advanced-launcher-settings) offer the same choice; this switch is for starts without the launcher. Neo's packages do not include Streamline: put NVIDIA's Streamline DLLs in `bin\streamline` or set `LARP_STREAMLINE_DIR`. Without them Neo logs a warning and keeps its own present. |
 | `LARP_VIGNETTE=off` | Leave out the title's screen vignette. |
 | `LARP_IEEE_MUL=1` | Run legacy shader multiplies as plain IEEE products without the zero guard. Changes shader translations, so the first start rebuilds the pipeline cache. Check lighting and particles for differences. |
+| `LARP_MESH_ONE_WAVE=1` | Experimental. Where the card's waves are 32 lanes wide, run a mesh shader of 64, 96 or 128 lanes whose lanes never meet as one wave that loops over them (`1` or `on`). An isolated test measured the loop slower than four waves on a heavy integer workload. Changes mesh shader translations, so those pipelines are made again on the first start. |
 
 </details>
 
