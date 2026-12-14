@@ -700,6 +700,72 @@ TEST(emit_raw_srv_spans) {
     if (mode != 9) CHECK(build(mode, true) == build(mode, false));
 }
 
+// Ours: Ibfe (51) and Ubfe (52) with known terms fold to what the DXIL rules give (width and offset read five bits;
+// no width is zero; a field below bit 31 is extended from its own top bit or with zeros; one that reaches bit 31 or
+// runs past it is the value shifted down). A call whose value is not known stays unless it has no width.
+TEST(emit_folds_known_bit_field_extracts) {
+  // `constant` is made first in both forms, so they number their constants alike; `call` says which form.
+  const auto build = [](u32 code, u32 width, u32 offset, std::optional<u32> value, u32 constant, bool call) {
+    bc::Module m;
+    const auto w = m.int_ty(32), empty = m.void_ty();
+    m.function("main", m.func_ty(empty, {}), std::nullopt, true);
+    const auto input = m.function("input", m.func_ty(w, {}), bc::Attr::ReadNone, false);
+    const auto extract = m.function("dx.op.tertiary.i32", m.func_ty(w, {w, w, w, w}), bc::Attr::ReadNone, false);
+    const auto output = m.function("output", m.func_ty(empty, {w}), bc::Attr::NoUnwind, false);
+    m.new_block();
+    const auto x = m.call(0, input, {});
+    const auto k = [&](u32 n) { return m.i32_const(n); };
+    const auto result = k(constant);
+    const auto which = k(code), wide = k(width), at = k(offset);
+    const auto from = value ? k(*value) : x;
+    const auto r = call ? m.call(0, extract, {which, wide, at, from}) : result;
+    // One extract that stays in both forms, so both keep the declaration.
+    const auto live = m.call(0, extract, {k(52), k(9), k(11), x});
+    m.call(0, output, {live});
+    m.call(0, output, {r});
+    m.terminate(0, bc::Term::ret());
+    m.optimise(bc::opt::kModule);
+    return m.write().value();
+  };
+  // Bit by bit: result bit i is the field's bit i, past the field its top bit (signed) or zero; a source bit past
+  // bit 31 is the value's sign (signed) or zero.
+  const auto reference = [](bool signed_, u32 width, u32 offset, u32 value) {
+    width &= 31;
+    offset &= 31;
+    if (width == 0) return 0u;
+    u32 r = 0;
+    for (u32 i = 0; i < 32; ++i) {
+      bool bit = false;
+      if (i < width || signed_) {
+        const u32 source = offset + (i < width ? i : width - 1);
+        bit = source < 32 ? ((value >> source) & 1) != 0 : signed_ && (value >> 31) != 0;
+      }
+      r |= u32{bit} << i;
+    }
+    return r;
+  };
+  CHECK(reference(false, 4, 4, 0xF0) == 0xF);
+  CHECK(reference(true, 4, 4, 0xF0) == 0xFFFF'FFFFu);
+  CHECK(reference(true, 8, 28, 0x9000'0000u) == 0xFFFF'FFF9u);
+  CHECK(reference(false, 8, 28, 0x9000'0000u) == 9);
+  for (const u32 code : {51u, 52u})
+    for (const u32 value : {0u, 1u, 0x8000'0000u, 0xFFFF'FFFFu, 0x1234'5678u, 0xDEAD'BEEFu, 0x0000'F0F0u})
+      for (const u32 width : {0u, 1u, 2u, 5u, 16u, 31u, 32u, 37u})
+        for (const u32 offset : {0u, 1u, 7u, 15u, 16u, 27u, 31u, 33u}) {
+          const u32 want = reference(code == 51, width, offset, value);
+          REQUIRE(build(code, width, offset, value, want, true) == build(code, width, offset, value, want, false));
+        }
+  // Not any constant: the wrong one is another program.
+  CHECK(build(52, 4, 4, 0xF0, 0xE, true) != build(52, 4, 4, 0xF0, 0xE, false));
+  // No width is zero whatever the value; with a width the call stays.
+  CHECK(build(52, 32, 3, std::nullopt, 0, true) == build(52, 32, 3, std::nullopt, 0, false));
+  CHECK(build(51, 0, 3, std::nullopt, 0, true) == build(51, 0, 3, std::nullopt, 0, false));
+  CHECK(build(52, 4, 3, std::nullopt, 0, true).size() > build(52, 4, 3, std::nullopt, 0, false).size());
+  // The declaration's other operations (IMad 48, UMad 49, Msad 50) are left alone.
+  for (const u32 code : {48u, 49u, 50u})
+    CHECK(build(code, 4, 4, 0xF0, 0xF, true).size() > build(code, 4, 4, 0xF0, 0xF, false).size());
+}
+
 TEST(emit_dynamic_smem_ranges) {
   const auto build = [](u32 stride, bool bounded, bool enabled, bool expected) {
     bc::Module m;

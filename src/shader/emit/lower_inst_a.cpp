@@ -745,7 +745,9 @@ void Lower::sop(const ir::Inst& inst) {
     r = s_.op(c, "unaryBits.i32", Attr::ReadNone, s_.t.i32, op, {a});
   } else if (name == "s_bfe_u32" || name == "s_bfe_i32") {
     // src1: offset in bits 0-4, width in bits 16-22 (0..127; widths >= 32 take all remaining bits, so keep the
-    // `w >= 32` guard for `s_bfe`). Ours (00d144f1): the native Ubfe/Ibfe.
+    // `w >= 32` guard for `s_bfe`). Ours (00d144f1): the native Ubfe/Ibfe for a field whose place is known; a place
+    // that varies keeps the shifts and masks (the native call measured slower there: a two-bit field at a varying
+    // offset, 29.7 to 48.1 microseconds in a repeated-operation test on an RTX 3070 Ti).
     const V a = src32(0);
     const V b = src32(1);
     const bool signed_ = name == "s_bfe_i32";
@@ -764,15 +766,9 @@ void Lower::sop(const ir::Inst& inst) {
     } else {
       const V k16 = s_.m.i32_const(16);
       const V k127 = s_.m.i32_const(0x7F);
-      const V k31 = s_.m.i32_const(31);
-      const V k32 = s_.m.i32_const(32);
       V w = s_.m.bin(c, Bin::LShr, b, k16);
       w = s_.m.bin(c, Bin::And, w, k127);
-      const V full = s_.m.cmp(c, pred::kIuge, w, k32);
-      const V off = s_.m.bin(c, Bin::And, b, k31);
-      const V all = s_.m.bin(c, signed_ ? Bin::AShr : Bin::LShr, a, off);
-      const V part = bfe_op(a, b, w, signed_);
-      r = s_.m.select(c, full, all, part);
+      r = bfe(a, b, w, signed_);
     }
   } else if (one_of(name, {"s_and_b32", "s_or_b32", "s_xor_b32", "s_andn2_b32", "s_orn2_b32", "s_nand_b32",
                            "s_nor_b32", "s_xnor_b32"})) {

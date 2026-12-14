@@ -500,6 +500,37 @@ V Lower::f16_bits(V f, bool rtz) {
   return s_.m.bin(c, Bin::Or, r, sign);
 }
 
+// `(a >> off[4:0]) & ((1 << width) - 1)`, sign-extended from the field's
+// top bit when `signed_`; widths from 32 on take every bit. A signed
+// field that runs past bit 31 extends from bit 31, as the hardware
+// does: the shift is arithmetic then.
+V Lower::bfe(V a, V off, V width, bool signed_) {
+  const usize c = cur_;
+  const V k31 = s_.m.i32_const(31);
+  const V k32 = s_.m.i32_const(32);
+  const V zero = s_.m.i32_const(0);
+  const V one = s_.m.i32_const(1);
+  const V ones = s_.m.i32_const(0xFFFF'FFFF);
+  off = s_.m.bin(c, Bin::And, off, k31);
+  const Bin shift = signed_ ? Bin::AShr : Bin::LShr;
+  const V shifted = s_.m.bin(c, shift, a, off);
+  const V full = s_.m.cmp(c, pred::kIuge, width, k32);
+  const V w = s_.m.bin(c, Bin::And, width, k31);
+  V mask = s_.m.bin(c, Bin::Shl, one, w);
+  mask = s_.m.bin(c, Bin::Sub, mask, one);
+  mask = s_.m.select(c, full, ones, mask);
+  const V r = s_.m.bin(c, Bin::And, shifted, mask);
+  if (!signed_) return r;
+  // Sign-extend a field narrower than 32 bits (none for width 0).
+  V left = s_.m.bin(c, Bin::Sub, k32, w);
+  left = s_.m.bin(c, Bin::And, left, k31);
+  V t = s_.m.bin(c, Bin::Shl, r, left);
+  t = s_.m.bin(c, Bin::AShr, t, left);
+  const V is0 = s_.m.cmp(c, pred::kEq, w, zero);
+  const V keep = s_.m.bin(c, Bin::Or, full, is0);
+  return s_.m.select(c, keep, r, t);
+}
+
 // Ours (LarpNeo-Fast2's 00d144f1): native 1-op DXIL `Ibfe` (51) / `Ubfe` (52): extracts `width[4:0]` bits
 // starting at `off[4:0]` from `a`, sign-extended when `signed_` (0 when `width[4:0] == 0`; arithmetic/logical shift
 // by `off[4:0]` when `width[4:0] + off[4:0] >= 32`). Bit-exact with RDNA2 `v_bfe_u32/i32`.

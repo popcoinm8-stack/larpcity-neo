@@ -833,9 +833,36 @@ struct Optimiser {
         }
       }
       case Op::Call: {
+        const std::string_view fn = at(m.funcs_, code).name;
+        // Ours: Ibfe (51) and Ubfe (52) of dx.op.tertiary.i32 (width, offset, value) with known terms, or no width.
+        // The shifts and masks they replace folded on their own; without this a native call with known terms would
+        // stay in the program and keep what reads it from folding.
+        if (fn == "dx.op.tertiary.i32") {
+          const std::vector<V> terms = m.insts_[i].op.args;
+          if (terms.size() != 4) return std::nullopt;
+          const auto which = int_k(terms[0]);
+          if (!which || (which->second != 51 && which->second != 52)) return std::nullopt;
+          const auto pw = int_k(terms[1]);
+          const auto po = int_k(terms[2]);
+          const auto pv = int_k(terms[3]);
+          if (pw && (pw->second & 31) == 0) return m.i32_const(0);
+          if (!pw || !po || !pv) return std::nullopt;
+          const u32 w = static_cast<u32>(pw->second) & 31;
+          const u32 o = static_cast<u32>(po->second) & 31;
+          const u32 v = static_cast<u32>(pv->second);
+          const bool signed_ = which->second == 51;
+          // Shifted right by 0 to 31, arithmetically (written without shifting a negative number) or logically.
+          const auto right = [signed_](u32 x, u32 n) {
+            return signed_ && (x >> 31) != 0 ? ~(~x >> n) : x >> n;
+          };
+          // A field that reaches bit 31 or runs past it is the value shifted down; a field below that is moved to
+          // the top first, so the shift back down extends it from its own top bit.
+          if (w + o >= 32) return m.i32_const(right(v, o));
+          return m.i32_const(right(v << (32 - (w + o)), 32 - w));
+        }
         // Ours (larp #1509): UMax (39) and UMin (40) of dx.op.binary.i32 with known terms, or a clamp a bound proves
         // redundant.
-        if (at(m.funcs_, code).name != "dx.op.binary.i32") return std::nullopt;
+        if (fn != "dx.op.binary.i32") return std::nullopt;
         const std::vector<V> args = m.insts_[i].op.args;
         if (args.size() != 3) return std::nullopt;
         const auto opk = int_k(args[0]);
