@@ -1214,14 +1214,21 @@ std::optional<Drained> take() {
   Drained out;
   for (;;) {
     // The uploads no one has read are read here, outside the queue's lock;
-    // one the texture thread is reading is waited for.
+    // one the texture thread is reading is waited for. From the newest back:
+    // the texture thread reads from the oldest on, so the two meet in the
+    // middle of what is queued. (From the oldest on, this thread would wait
+    // for the one being read, find the next already taken when it woke, and
+    // wait again: the whole of it read by one thread while this one slept.)
+    // The order of the reads is no one's: each reads the title's bytes as
+    // they are now into upload memory of its own, and the queue's order,
+    // which the copies go up in, stays.
     std::vector<std::shared_ptr<Late>> late;
     {
       const std::lock_guard lock(g_queue_mu);
       for (const Pending& p : g_queue.uploads)
         if (unread(p)) late.push_back(p.late);
     }
-    for (const auto& l : late) read_late(*l, true);
+    for (auto l = late.rbegin(); l != late.rend(); ++l) read_late(**l, true);
     const std::lock_guard lock(g_queue_mu);
     Queue& q = g_queue;
     if (std::any_of(q.uploads.begin(), q.uploads.end(), unread)) continue;
