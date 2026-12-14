@@ -309,7 +309,7 @@ std::atomic<u32> g_ticks{0};
 // While the flight's camera is up, a tick at the first script call of each of the title's script updates (the
 // first after kUpdateGapNs without one), not at the first of each frame number. The frame number does not change
 // once for each script update: with it, where the card was the limit, the camera kept its place over about one
-// presented frame in seven and made twice its step in the next (RTX 5080, 3840x2160; a jitter, plainest under
+// presented frame in ten and made twice its step in the next (RTX 5080, 3840x2160; a jitter, plainest under
 // frame generation). LARP_BENCHMARK_TICK=frame is the tick by the frame number, to compare.
 constexpr u64 kUpdateGapNs = 2'000'000;
 std::atomic<u64> g_last_call_ns{0};
