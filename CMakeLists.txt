@@ -963,8 +963,10 @@ if(LARP_TESTS)
     target_include_directories(larp_switch_test PRIVATE tests/unit)
     target_include_directories(larp_switch_test PRIVATE "${PROJECT_BINARY_DIR}/generated")
     target_compile_definitions(larp_switch_test PRIVATE LARP_SOURCE_ROOT="${PROJECT_SOURCE_DIR}")
+    # larp_hle again after larp_gpu: GNU ld reads static libraries in order, and the GPU layer's present calls into
+    # the benchmark (hle/bench.h).
     target_link_libraries(larp_switch_test PRIVATE larp_core larp_pe larp_formats larp_loader larp_game larp_pipeline
-      larp_hle larp_gpu larp_shader Zydis)
+      larp_hle larp_gpu larp_shader larp_hle Zydis)
     add_test(NAME switch_on_rust_default COMMAND larp_switch_test switch_on_rust_default_fills_nothing --exact)
     add_test(NAME switch_on_cpp COMMAND larp_switch_test switch_on_cpp_fills_every_entry --exact)
     add_test(NAME switch_null_entries COMMAND larp_switch_test switch_on_null_entries --exact)
