@@ -32,6 +32,7 @@
 #include "larp/core/prof.h"
 #include "larp/core/switch.h"
 #include "larp/gpu/frame.h"
+#include "larp/gpu/host.h"
 #include "larp/gpu/neo.h"
 #include "larp/gpu/pipeline_ahead.h"
 #include "larp/gpu/pipeline_parts.h"
@@ -405,7 +406,33 @@ void refresh_warmup_workers(bool holding) {
 
 // The menu's hold ended: opens the world-load window (in_world_load). The
 // clock is read only with LARP_KEEP_WORLD_LOAD=1.
+// LARP_NEO_BACKGROUND_WORK=off or =noprofile (opt-in; design/BACKGROUND-WORK.md). After the menu's hold (every
+// queued pipeline is made), Direct3D is told to stop the driver's background work on shaders ("D3D Background
+// Thread"s: recompiles from what it measured while they ran), or only its measuring. Unset: nothing is called.
+// Windows takes the call only with Developer Mode on; the line below says what it answered.
+void background_work_after_hold() {
+  const char* const raw = std::getenv("LARP_NEO_BACKGROUND_WORK");  // NOLINT(concurrency-mt-unsafe)
+  if (raw == nullptr) return;
+  const std::string_view asked(raw);
+  const bool off = asked == "off";
+  if (!off && asked != "noprofile") return;
+  ::larp::gpu::host::Host* const h = ::larp::gpu::host::host();
+  if (h == nullptr || h->device == nullptr) return;
+  ID3D12Device6* device6 = nullptr;
+  HRESULT hr = h->device->QueryInterface(__uuidof(ID3D12Device6), reinterpret_cast<void**>(&device6));
+  BOOL more = FALSE;
+  if (SUCCEEDED(hr)) {
+    hr = device6->SetBackgroundProcessingMode(off ? D3D12_BACKGROUND_PROCESSING_MODE_DISABLE_BACKGROUND_WORK
+                                                  : D3D12_BACKGROUND_PROCESSING_MODE_DISABLE_PROFILING_BY_SYSTEM,
+                                              D3D12_MEASUREMENTS_ACTION_KEEP_ALL, nullptr, &more);
+    device6->Release();
+  }
+  LARP_LOG(Info, "gpu", "background work (LARP_NEO_BACKGROUND_WORK): Direct3D's background processing mode set",
+           log_arg("asked", asked), log_arg("hr", static_cast<u32>(hr)), log_arg("further_measurements", more != FALSE));
+}
+
 void end_hold() {
+  background_work_after_hold();
   // Neo common/0001: the threads that make pipelines ahead start now (LARP_NEO_PIPELINES_AHEAD).
   ahead::hold_ended();
   if (keep_world_load()) g_hold_ended_ms.store(std::max<u64>(now_ms(), 1), kRelaxed);
