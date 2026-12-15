@@ -181,11 +181,46 @@ on, the perf log on. 579 five-second windows, 119,384 frames, from one minute af
   the switch to set beside it. That comparison is the next thing owed.
 - 239 of the 579 windows have a 99th percentile over 33.3 ms, 34 over 50 ms. The longest single frames: 940 ms
   twice (in the first minute after loading, and at minute 48), 403, 268, 252, 235 ms.
+- **What the slow frames of this session went with** (567 windows): loading from disk. A window's 99th
+  percentile follows the megabytes the title read in it (r = 0.72) more closely than anything else in the log. In
+  the quarter of windows that read the most (1,268 MB in five seconds, median) 134 of 141 have a 99th percentile
+  over 33.3 ms and 30 have a frame over 50 ms; in the quarter that read the least (37 MB), 6 of 141 and none. Of
+  the 87 windows with a frame over 50 ms, 54 are heavy reading, 6 are at a switch of frame generation (the two
+  longest frames, 940 and 403 ms, are both there), 27 are neither. 189 of the 237 windows under 30 frames a
+  second are simply heavy scenes (usual frame 27 ms or more). The owner's account of the last twenty minutes:
+  missions and driving in the city at night. So the fall in the table above is most likely what was on screen,
+  and the lead is the processor's share of reading and unpacking while driving; neither is shown yet. None of it
+  is the driver's background work (0 of 579), pipelines (6 made) or card memory.
 - Card memory: the game's share was lowered by Windows from 15,209 MB to 14,762 MB after seven minutes and to
   14,420 MB at the end (other programs on the card); the game used 12,580 MB at most. Headroom never under 1.8 GB.
 - Streamline frame generation was switched off and on 15 times by the title (menus, cutscenes) without a fault.
 
-## 6. What is not known
+## 6. In place of Developer Mode: four things tried, none works
+
+Asked: can the same be had where Developer Mode is off? Microsoft's specification of this call says only the two
+disabling modes and `COMMIT_RESULTS_HIGH_PRIORITY` need it; `COMMIT_RESULTS` and `DISCARD_PREVIOUS` do not, and
+the "D3D Background Thread"s are the runtime's own, at idle priority. Local test switches (not in this pull
+request), **Developer Mode off**, `saturate`, the long-used install, the tree of section 5, one run each but one:
+
+| | Median | 99th percentile | Hitches | Process cores | Driver busiest, of 58 |
+|---|---|---|---|---|---|
+| nothing set | 24.26 ms | 36.6 ms | 5 | 11.4 | 53 |
+| the background threads kept to one core (CPU sets), two runs | 24.00, 23.89 ms | 38.2, 36.0 ms | 23, 9 | 9.8 | 40, 42 |
+| kept to two cores | 24.45 ms | 38.7 ms | 12 | 11.1 | 53 |
+| `COMMIT_RESULTS` with an event, as the hold ends | 24.18 ms | 36.2 ms | 3 | 11.6 | 52 |
+| `DISCARD_PREVIOUS`, as the hold ends | 24.32 ms | 38.8 ms | 10 | 11.4 | 55 |
+| for comparison, `off` with Developer Mode on (section 2) | 23.33 to 23.65 ms | 31.0 to 31.9 ms | 0 to 2 | 7.7 | 0 |
+
+- Both calls were taken (`hr=0`) with Developer Mode off, and neither changed anything: the commit's event was
+  signalled at once (nothing to commit before a frame is drawn), and the work went on as before.
+- Keeping the eight background threads (priority -15, as the specification says) to one core took 1.6 cores off
+  the process and made the slow frames no better and the hitches worse. They do not hurt by taking processor
+  time from the title's threads in any simple way; holding them back seems to make the title wait on them.
+- Not tried: `COMMIT_RESULTS` after real frames have been drawn, and NVIDIA's profile settings.
+
+So Developer Mode is, for now, the only way this switch does anything.
+
+## 7. What is not known
 
 - **A long session, still.** Section 5 is one session: the switch holds for 49 minutes, and the frame rate
   falls over those 49 minutes for a reason not found. A session of the same play without the switch is needed.
@@ -196,7 +231,7 @@ on, the perf log on. 579 five-second windows, 119,384 frames, from one minute af
 - `off` against `noprofile`: one or two runs each; they are not told apart by these numbers.
 - The validation of section 1 is one run a cell.
 
-## 7. The code
+## 8. The code
 
 `background_work_after_hold()` in `src/gpu/pipeline_make_win.cpp` is called first in `end_hold()`. Unset, it
 returns before touching Direct3D. The `LARP_NEO_` prefix keeps the switch out of the warm manifest's identity.
