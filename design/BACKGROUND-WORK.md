@@ -55,7 +55,22 @@ Intel cards, or on a card with less memory.
    `=noprofile` (`DISABLE_PROFILING_BY_SYSTEM`, the lighter setting: work already queued may finish, nothing new
    is measured) with `saturate`, one run: 23.43 ms, 99th percentile 31.8 ms, no hitch, the driver's thread the
    busiest in 0 of 58 windows. The same as `=off` in one run, busydowntown's +4.3% included.
-5. **Windows takes the call only with Developer Mode on.** With it off the call returned `0x887A002D`
+5. **A first start with nothing cached is not broken by it.** A copy of the install with empty caches, and the
+   title's driver caches moved aside (Direct3D made a new `D3DSCache` folder for it), `saturate` and `=off`, three
+   runs one after another:
+
+   | | 1, cold | 2 | 3 | the long-used install (5 runs) |
+   |---|---|---|---|---|
+   | Start to the menu | 551 s, 58,586 pipelines made | 14 s, none made | 10 s | |
+   | Median frame, whole route | 23.84 ms | 23.76 ms | 23.76 ms | 23.33 to 23.65 ms |
+   | 99th percentile | 33.2 ms | 34.0 ms | 31.8 ms | 31.0 to 31.9 ms |
+   | Hitches | 8 | 2 | 0 | 0 to 2 |
+   | 1% low, frames a second | 25.1 | 27.4 | 30.1 | 28.9 to 31.1 |
+
+   By the third run the slow frames are those of the long-used install. The median stays about 1% behind it
+   (and 2.6% ahead of the default's). That may be the driver's better code, which this copy never got; one copy
+   and three runs cannot say.
+6. **Windows takes the call only with Developer Mode on.** With it off the call returned `0x887A002D`
    (`DXGI_ERROR_SDK_COMPONENT_MISSING`) and nothing changed (11.5 cores, the driver's thread the busiest in 55 of
    58 windows); with it on it returned `S_OK`. The switch logs what Windows answered.
 
@@ -82,8 +97,8 @@ first and less so in the second; not measured with the background work off.
 ## What is not known
 
 - Why busydowntown's usual frame is longer with the switch, and whether that can be had back.
-- A first start with empty caches (the title's and the driver's) and the switch on: whether the driver ever gets
-  to its better code. Not run yet.
+- Whether some runs with the background work on first (so the driver makes its better code), and the switch on
+  after, give the fresh copy the long-used install's median. Not run yet.
 - The picture of `saturate`: nobody watched these runs. The benchmark's numbers cannot say whether it is right.
 - Eight runs have the switch on (five `saturate` + `=off`, two default + `=off`, one `=noprofile`). The default's
   14 runs span 1.1% in the median.
