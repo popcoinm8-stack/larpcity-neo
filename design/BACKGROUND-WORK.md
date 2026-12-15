@@ -15,7 +15,8 @@ Measured 2026-12-14 and 15 on one PC. Every figure is from that PC.
 - **Windows takes the call only with Developer Mode on.** With it off the call is refused, the refusal is logged,
   and the run is the run without the switch (measured). Every figure "with the switch" was measured with Developer
   Mode on. It is an administrator's setting with wider effects; nothing here asks a player to turn it on.
-- Not established: behaviour over a long play session. See "What is not known".
+- One 49-minute play session: the switch held throughout (the driver never the busiest thread) and nothing
+  broke, but the frame rate fell over the session for a reason not found. See section 5.
 
 ## The PC and the method
 
@@ -146,12 +147,48 @@ deserve a second look with the switch on.
 Also ruled out: DirectStorage 1.4 as a source of frames (the title's storage is not a limit here: 116 MB/s in
 flight, queued median 0.21 ms), and the size of NVIDIA's cache file (16 GiB allocated, 10.5 GiB used).
 
-## 5. What is not known
+## 5. A 49-minute play session with the switch on
 
-- **A long session.** Every run here is a five-minute flight; chained flights do not establish what an hour of
-  play does. The driver may make better code with its background work than without, and section 2's busydowntown
-  figure says it does there. The PC's owner intends an hour of ordinary play, missions included, with the perf log
-  on, on Test 13 with this author's pull requests' content only; its log will be added when it exists.
+2026-12-15, the PC's owner, ordinary play with missions, **in-game night** (every benchmark flight above is in
+daylight). Tree: Test 13's main with only this author's pull requests' content (this switch, the shader passes,
+the submit-path fixes, the benchmark). `LARP_SHADER_OPT=saturate`, `LARP_NEO_BACKGROUND_WORK=off`, Developer Mode
+on, the perf log on. 579 five-second windows, 119,384 frames, from one minute after the menu to the title's end.
+
+- **The call was accepted** (`hr=0`), once, as the hold ended.
+- **The driver's background threads were the busiest thread in 0 of 579 windows.** The process took 8.2 cores on
+  average. So what the switch does in a five-minute flight it does for 49 minutes.
+- **Nothing broke:** no crash, no error line, no frame dropped for want of a pipeline. Six pipelines were made
+  during play, all in the first five minutes; the start loaded 89,486 from the cache and made none.
+- **The frame rate fell as the session went on**, and this is not explained:
+
+  | Minutes | Usual frame | Windows (of ~59) whose 99th percentile is over 33.3 ms | 1% low, median of windows | Card busy | Draws a frame | Preparing a frame |
+  |---|---|---|---|---|---|---|
+  | 0-5 | 18.9 ms | 11 | 36.7 fps | 55% | 2,338 | 1.3 ms |
+  | 5-10 | 23.1 ms | 15 | 36.7 fps | 81% | 1,620 | 1.8 ms |
+  | 10-15 | 25.2 ms | 30 | 29.8 fps | 84% | 3,964 | 2.6 ms |
+  | 15-20 | 27.3 ms | 21 | 31.8 fps | 92% | 8,065 | 3.1 ms |
+  | 20-25 | 27.3 ms | 8 | 34.1 fps | 91% | 5,505 | 2.0 ms |
+  | 25-30 | 25.2 ms | 11 | 34.1 fps | 86% | 5,202 | 2.5 ms |
+  | 30-35 | 27.3 ms | 33 | 29.8 fps | 84% | 5,790 | 4.1 ms |
+  | 35-40 | 25.2 ms | 35 | 29.8 fps | 81% | 5,176 | 4.5 ms |
+  | 40-45 | 27.3 ms | 37 | 26.5 fps | 73% | 6,334 | 4.7 ms |
+  | 45-50 | 29.4 ms | 38 | 23.8 fps | 77% | 6,948 | 4.7 ms |
+
+  In the last twenty minutes the card is less busy while the frames get longer, and the submit path's preparing
+  time has gone from about 2 to about 4.7 ms a frame: the processor's side has become the limit. Whether that is
+  what was on screen (missions, more draws) or something that grows with the length of a session is not known,
+  and one session cannot say. Nor can it say whether the switch has any part in it: there is no session without
+  the switch to set beside it. That comparison is the next thing owed.
+- 239 of the 579 windows have a 99th percentile over 33.3 ms, 34 over 50 ms. The longest single frames: 940 ms
+  twice (in the first minute after loading, and at minute 48), 403, 268, 252, 235 ms.
+- Card memory: the game's share was lowered by Windows from 15,209 MB to 14,762 MB after seven minutes and to
+  14,420 MB at the end (other programs on the card); the game used 12,580 MB at most. Headroom never under 1.8 GB.
+- Streamline frame generation was switched off and on 15 times by the title (menus, cutscenes) without a fault.
+
+## 6. What is not known
+
+- **A long session, still.** Section 5 is one session: the switch holds for 49 minutes, and the frame rate
+  falls over those 49 minutes for a reason not found. A session of the same play without the switch is needed.
 - Why the driver does this work again at every start for a translation it has seen in earlier sessions. Finding
   that would be the fix for everyone, with no call and no Developer Mode.
 - Other cards and drivers (nothing from AMD or Intel), a card with less memory, a processor with fewer cores
@@ -159,7 +196,7 @@ flight, queued median 0.21 ms), and the size of NVIDIA's cache file (16 GiB allo
 - `off` against `noprofile`: one or two runs each; they are not told apart by these numbers.
 - The validation of section 1 is one run a cell.
 
-## 6. The code
+## 7. The code
 
 `background_work_after_hold()` in `src/gpu/pipeline_make_win.cpp` is called first in `end_hold()`. Unset, it
 returns before touching Direct3D. The `LARP_NEO_` prefix keeps the switch out of the warm manifest's identity.
