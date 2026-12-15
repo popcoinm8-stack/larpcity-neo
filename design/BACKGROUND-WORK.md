@@ -189,8 +189,16 @@ on, the perf log on. 579 five-second windows, 119,384 frames, from one minute af
   longest frames, 940 and 403 ms, are both there), 27 are neither. 189 of the 237 windows under 30 frames a
   second are simply heavy scenes (usual frame 27 ms or more). The owner's account of the last twenty minutes:
   missions and driving in the city at night. So the fall in the table above is most likely what was on screen,
-  and the lead is the processor's share of reading and unpacking while driving; neither is shown yet. None of it
-  is the driver's background work (0 of 579), pipelines (6 made) or card memory.
+  but that is not shown. None of it is the driver's background work (0 of 579), pipelines (6 made) or card
+  memory.
+- **Followed up on a fast sweep through the city** (the benchmark's `stress` route, 3.5 minutes, four runs:
+  27.7 to 27.9 ms, 99th percentile 37.6 to 38.7 ms). The slow frames follow reading there too (r = 0.67 to 0.77)
+  and go with the card being *less* busy (r = -0.86) and with requests waiting longer for a worker (r = +0.87).
+  It is not the cost of unpacking: of the process's 9.7 cores the title's own threads take 8.3 and the storage
+  workers 0.8 (1.45 at most). Nor is it the workers' priority or the staging buffer: workers at normal priority
+  (two runs), above normal, and a 512 MB staging buffer all land inside the four plain runs' spread. What ties a
+  frame's length to reading is still open; the title's own work on what arrives, and the sending of new textures
+  (`texture_send`, r = +0.66 in the play session), are what is left to look at.
 - Card memory: the game's share was lowered by Windows from 15,209 MB to 14,762 MB after seven minutes and to
   14,420 MB at the end (other programs on the card); the game used 12,580 MB at most. Headroom never under 1.8 GB.
 - Streamline frame generation was switched off and on 15 times by the title (menus, cutscenes) without a fault.
