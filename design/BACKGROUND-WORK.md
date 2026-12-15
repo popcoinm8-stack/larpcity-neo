@@ -14,7 +14,7 @@ Intel cards, or on a card with less memory.
 ## What was found
 
 1. **The translations `LARP_SHADER_OPT=dense`, `livemesh` and `saturate` make the usual frame shorter here, and
-   the slow frames longer.** Over 15 warm runs of `saturate` against 12 runs with the switch unset: the median
+   the slow frames longer.** Over 15 warm runs of `saturate` against 14 runs with the switch unset: the median
    frame is 3.6 to 5.0% shorter in four areas (busybeach, clothingstore, yhotelentrance, fast), but the 99th
    percentile is 4 to 22% longer in every area and a run has 0 to 15 hitches where the default has 0 to 2.
    `dense` and `livemesh` (2 and 3 warm runs) agree area by area. `cswords`, `csbias` and `combined` were slower
@@ -31,20 +31,30 @@ Intel cards, or on a card with less memory.
    done again at every start is not known.
 4. **With the background work stopped after loading, the hitches go and the gain grows.**
    `LARP_NEO_BACKGROUND_WORK=off` calls `ID3D12Device6::SetBackgroundProcessingMode` with
-   `DISABLE_BACKGROUND_WORK` once every queued pipeline is made. Two runs of `saturate` with it:
+   `DISABLE_BACKGROUND_WORK` once every queued pipeline is made. Five runs of `saturate` with it, and two of the
+   default translation with it, against 14 runs of the default:
 
-   | | default, 12 runs | `saturate`, 15 runs | `saturate` + `LARP_NEO_BACKGROUND_WORK=off`, 2 runs |
-   |---|---|---|---|
-   | Median frame, whole route | 24.28 to 24.54 ms | 23.96 to 24.26 ms | 23.57, 23.65 ms (-3.3%) |
-   | 99th percentile | 34.6 to 37.3 ms | 34.5 to 38.0 ms | 31.5, 31.9 ms (-12%) |
-   | Hitches a run | 0 to 2 | 0 to 15 | 0, 0 |
-   | 1% low, frames a second | 26.1 (mean) | 23.4 | 30.2 |
-   | Process, cores | 7.6 | 11.4 | 7.8 |
-   | Driver thread the busiest, of 58 windows | 0 to 6 | 51 to 56 | 0 |
+   | | default, 14 runs | `saturate`, 15 runs | default + `=off`, 2 runs | `saturate` + `=off`, 5 runs |
+   |---|---|---|---|---|
+   | Median frame, whole route | 24.28 to 24.54 ms | 23.96 to 24.26 ms | 23.91, 24.09 ms (-1.7%) | 23.33 to 23.65 ms (-3.7%) |
+   | 99th percentile | 34.6 to 37.3 ms | 34.5 to 38.0 ms | 32.2, 33.1 ms (-9%) | 31.0 to 31.9 ms (-13%) |
+   | Hitches a run | 0 to 2 | 0 to 15 | 0, 1 | 0, 0, 0, 2, 0 |
+   | 1% low, frames a second (mean) | 26.1 | 23.4 | 29.0 | 30.2 |
+   | Process, cores | 7.6 | 11.4 | 7.5 | 7.7 |
+   | Driver thread the busiest, of 58 windows | 0 to 6 | 51 to 56 | 0 | 0 |
 
-   By area, `saturate` with the background work off against the default: median -5.2% busybeach, -2.3%
-   clothingstore, -5.9% roadconstructionsite, -5.6% yhotelentrance, -7.1% fast, +1.0% golfisland, +4.9%
-   busydowntown; 99th percentile -5 to -15% in all seven.
+   By area, `saturate` with the background work off against the default: median -5.9% busybeach, -3.1%
+   clothingstore, -7.0% roadconstructionsite, -5.9% yhotelentrance, -7.6% fast, +0.5% golfisland, +4.3%
+   busydowntown; 99th percentile -7 to -16% in all seven.
+
+   **The switch helps the default translation too**, though its driver threads were never the busiest: the 99th
+   percentile is 4 to 12% shorter in all seven areas and the median 2 to 4% shorter in five. **The cost is the
+   switch's, not the translation's:** busydowntown's median is 4.7% longer with the default translation and the
+   switch, the same as with `saturate` (+4.3%). The driver's background work seems to be worth that much there.
+
+   `=noprofile` (`DISABLE_PROFILING_BY_SYSTEM`, the lighter setting: work already queued may finish, nothing new
+   is measured) with `saturate`, one run: 23.43 ms, 99th percentile 31.8 ms, no hitch, the driver's thread the
+   busiest in 0 of 58 windows. The same as `=off` in one run, busydowntown's +4.3% included.
 5. **Windows takes the call only with Developer Mode on.** With it off the call returned `0x887A002D`
    (`DXGI_ERROR_SDK_COMPONENT_MISSING`) and nothing changed (11.5 cores, the driver's thread the busiest in 55 of
    58 windows); with it on it returned `S_OK`. The switch logs what Windows answered.
@@ -67,13 +77,16 @@ first and less so in the second; not measured with the background work off.
   player's choice and say what Developer Mode is.
 - Better: find why the driver does the work again at every start with these translations and not with the
   default, so that no call and no Developer Mode is needed.
-- `=noprofile` (`DISABLE_PROFILING_BY_SYSTEM`) is there to compare; it has not been run.
+- `=noprofile` may be the better default for such a toggle if more runs agree with its one.
 
 ## What is not known
 
-- The default translation with `LARP_NEO_BACKGROUND_WORK=off`: not run yet. Its driver threads are already quiet.
+- Why busydowntown's usual frame is longer with the switch, and whether that can be had back.
+- A first start with empty caches (the title's and the driver's) and the switch on: whether the driver ever gets
+  to its better code. Not run yet.
 - The picture of `saturate`: nobody watched these runs. The benchmark's numbers cannot say whether it is right.
-- Only two runs have the background work off. The default's 12 runs span 1.1% in the median.
+- Eight runs have the switch on (five `saturate` + `=off`, two default + `=off`, one `=noprofile`). The default's
+  14 runs span 1.1% in the median.
 - What stopping the background work costs over a long session (the driver may make better code with it).
 - Other cards, other drivers, a processor with fewer cores (where the contention would be worse).
 - This pull request's own tree was built and unit-tested; the runs above were on the local tree named at the top.
