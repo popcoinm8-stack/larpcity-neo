@@ -86,11 +86,12 @@ first and less so in the second; not measured with the background work off.
 
 ## What could be done with it
 
-- A launcher or settings toggle for the two together, and for Developer Mode: the registry value
-  `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock\AllowDevelopmentWithoutDevLicense` (DWORD 1; it
-  needs Administrator, and it is the same value Settings > System > For developers sets). It should be the
-  player's choice and say what Developer Mode is.
-- Better: find why the driver does the work again at every start with these translations and not with the
+- The switch stays opt-in, and does nothing where Developer Mode is off: the call is refused, the refusal is
+  logged, and the run is the run without the switch. Every figure above with the switch on was measured with
+  Developer Mode on (Settings > System > For developers), which is the only way Windows takes the call. It is an
+  administrator's setting that also turns on other things for developers; nothing here asks a player to turn it
+  on, and the launcher is not changed.
+- Better, and the fix for everyone: find why the driver does the work again at every start with these translations and not with the
   default, so that no call and no Developer Mode is needed.
 - `=noprofile` may be the better default for such a toggle if more runs agree with its one.
 
