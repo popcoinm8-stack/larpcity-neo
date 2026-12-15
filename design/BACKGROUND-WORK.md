@@ -196,9 +196,19 @@ on, the perf log on. 579 five-second windows, 119,384 frames, from one minute af
   and go with the card being *less* busy (r = -0.86) and with requests waiting longer for a worker (r = +0.87).
   It is not the cost of unpacking: of the process's 9.7 cores the title's own threads take 8.3 and the storage
   workers 0.8 (1.45 at most). Nor is it the workers' priority or the staging buffer: workers at normal priority
-  (two runs), above normal, and a 512 MB staging buffer all land inside the four plain runs' spread. What ties a
-  frame's length to reading is still open; the title's own work on what arrives, and the sending of new textures
-  (`texture_send`, r = +0.66 in the play session), are what is left to look at.
+  (two runs), above normal, and a 512 MB staging buffer all land inside the four plain runs' spread.
+- **Twenty-three more flights of that sweep, none of which moves the 99th percentile** (controls: 27.45 to
+  27.94 ms, 37.4 to 38.9 ms, 0 to 5 hitches). Settings, one flight each: the title's `Sleep(2)` polls on a timer
+  of 1 ms and 0.5 ms (a local switch; the median follows the count of those polls, r = 0.96, as an effect and not
+  a cause), `LARP_NEO_SLEEP1_US=1`, `LARP_DSTORAGE_WORKERS=32`, `LARP_OPT_EARLY_COPY_SIGNAL=1`,
+  `LARP_OPT_FEED_CURSOR=1`, `LARP_TEXTURE_AT_CACHE=1`, `LARP_WAIT_SPIN_US=100` (a core more, 0.8 ms slower),
+  `LARP_NEO_GEOMETRY_WHOLE=0`. Open pull requests merged in: #33 (once), #43 (three times), #44 (once), #58
+  (once), all four (three times: 0.4 ms off the median, nothing off the 99th percentile); the figures are in a
+  comment on each.
+- **One thing does move it, the wrong way:** `LARP_DSTORAGE_WORKERS=4` gives 45.4 ms, 17 hitches and requests
+  waiting 176 ms at the 99th percentile for a worker (19 to 21 ms otherwise). So reading that falls behind does
+  make long frames; with the default number of workers it does not fall behind on this route. What ties a
+  frame's length to reading at the default is still open.
 - Card memory: the game's share was lowered by Windows from 15,209 MB to 14,762 MB after seven minutes and to
   14,420 MB at the end (other programs on the card); the game used 12,580 MB at most. Headroom never under 1.8 GB.
 - Streamline frame generation was switched off and on 15 times by the title (menus, cutscenes) without a fault.
